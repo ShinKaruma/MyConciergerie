@@ -76,10 +76,16 @@ public class SessionManager {
     }
 
     public synchronized boolean replaceTokens(Snapshot expected, TokenPair tokens) {
-        if (expected.generation != sessionGeneration || loginPending
+        if (expected == null
+                || expected.accessToken == null
+                || expected.refreshToken == null
+                || expected.generation != sessionGeneration
+                || loginPending
                 || !Objects.equals(expected.accessToken, getAccessToken())
                 || !Objects.equals(expected.refreshToken, getRefreshToken())
-                || !validTokens(tokens)) return false;
+                || !validTokens(tokens)) {
+            return false;
+        }
         storeTokens(tokens);
         return true;
     }
