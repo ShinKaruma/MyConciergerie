@@ -73,29 +73,29 @@ public class HomeFragment extends Fragment {
     }
 
     private void loadUserInfo() {
+        SessionManager session = SessionManager.getInstance(requireContext());
+        long generation = session.getSessionGeneration();
         APIInterface api = APIClient.createApi(requireContext());
 
         api.getMe().enqueue(new Callback<User>() {
             @Override
             public void onResponse(Call<User> call, Response<User> response) {
-                if (response.body() == null) return;
-
-                SessionManager session =
-                        SessionManager.getInstance(requireContext());
-                session.setCurrentUser(response.body());
-
-                toolbar.setTitle(
-                        response.body().getConciergerie().getNom()
-                                + " | "
-                                + response.body().getType().toLowerCase()
-                );
+                if (!isAdded() || getView() == null
+                        || !response.isSuccessful() || response.body() == null) return;
+                User user = response.body();
+                if (!session.setCurrentUser(generation, user)) return;
+                if (user.getConciergerie() != null && user.getType() != null) {
+                    toolbar.setTitle(user.getConciergerie().getNom()
+                            + " | " + user.getType().toLowerCase(java.util.Locale.ROOT));
+                }
             }
 
             @Override
             public void onFailure(Call<User> call, Throwable t) {
+                if (!isAdded() || getView() == null
+                        || !session.isGenerationCurrent(generation)) return;
                 Toast.makeText(requireContext(),
-                        "Erreur chargement utilisateur",
-                        Toast.LENGTH_SHORT).show();
+                        "Erreur chargement utilisateur", Toast.LENGTH_SHORT).show();
             }
         });
     }

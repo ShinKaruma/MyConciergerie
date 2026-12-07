@@ -7,7 +7,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
-import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -15,14 +14,11 @@ import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.ShinKaruma.conciergerie.network.APIClient;
-import com.ShinKaruma.conciergerie.network.APIInterface;
 import com.ShinKaruma.conciergerie.network.AuthApi;
 import com.ShinKaruma.conciergerie.network.AuthApiClient;
 import com.ShinKaruma.conciergerie.network.LoginRequest;
 import com.ShinKaruma.conciergerie.network.SessionManager;
 import com.ShinKaruma.conciergerie.network.TokenPair;
-import com.google.gson.JsonObject;
 
 import retrofit2.Call;
 import retrofit2.Callback;
@@ -61,44 +57,40 @@ public class LoginFragment extends Fragment {
             return;
         }
 
+        SessionManager sessionManager = SessionManager.getInstance(requireContext());
+        long generation = sessionManager.beginLogin();
         LoginRequest loginRequest = new LoginRequest(email, password);
-
         AuthApi api = AuthApiClient.getInstance();
 
-        Call<TokenPair> call = api.login(loginRequest);
-
-
-
-            call.enqueue(new Callback<TokenPair>(){
-
-
-                @Override
-                public void onResponse(Call<TokenPair> call, Response<TokenPair> response) {
-                    if(response.isSuccessful()){
-                        TokenPair body = response.body();
-                        SessionManager sessionManager = SessionManager.getInstance(requireContext());
-
-                        if (body != null) {
-                            sessionManager.saveAccessToken(body.getAccessToken());
-                            sessionManager.saveRefreshToken(body.getRefreshToken());
-                            Toast.makeText(requireContext(), requireView().getContext().getString(R.string.auth_success), Toast.LENGTH_SHORT).show();
-
-                            Intent intent = new Intent(requireContext(), MainActivity.class);
-                            startActivity(intent);
-                            requireActivity().finish();
-
-                        }
-
-
-
-                    }
+        api.login(loginRequest).enqueue(new Callback<TokenPair>() {
+            @Override
+            public void onResponse(Call<TokenPair> call, Response<TokenPair> response) {
+                if (!isAdded() || getView() == null) {
+                    sessionManager.cancelLogin(generation);
+                    return;
                 }
-
-                @Override
-                public void onFailure(Call<TokenPair> call, Throwable t) {
+                if (!sessionManager.isGenerationCurrent(generation)) return;
+                if (response.isSuccessful()
+                        && sessionManager.completeLogin(generation, response.body())) {
+                    Toast.makeText(requireContext(), getString(R.string.auth_success),
+                            Toast.LENGTH_SHORT).show();
+                    startActivity(new Intent(requireContext(), MainActivity.class));
+                    requireActivity().finish();
+                } else {
+                    sessionManager.cancelLogin(generation);
                     TextView lblError = requireView().findViewById(R.id.lblError);
                     lblError.setText(getString(R.string.error_api_access));
                 }
-            });
+            }
+
+            @Override
+            public void onFailure(Call<TokenPair> call, Throwable t) {
+                if (!sessionManager.isGenerationCurrent(generation)) return;
+                sessionManager.cancelLogin(generation);
+                if (!isAdded() || getView() == null) return;
+                TextView lblError = requireView().findViewById(R.id.lblError);
+                lblError.setText(getString(R.string.error_api_access));
+            }
+        });
     }
 }

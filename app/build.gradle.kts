@@ -18,6 +18,14 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        javaCompileOptions {
+            annotationProcessorOptions {
+                arguments += mapOf(
+                    "room.schemaLocation" to "$projectDir/schemas"
+                )
+            }
+        }
     }
 
     buildTypes {
@@ -50,6 +58,7 @@ dependencies {
     implementation("com.google.android.material:material:1.11.0")
     implementation("com.facebook.shimmer:shimmer:0.5.0")
     implementation("com.kizitonwose.calendar:view:2.6.0")
+    implementation(libs.ext.junit)
     implementation(libs.places)
 
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
@@ -80,4 +89,9 @@ dependencies {
     androidTestImplementation(libs.ui.test.junit4)
     debugImplementation(libs.ui.tooling)
     debugImplementation(libs.ui.test.manifest)
+
+    // Room and SQLCipher dependencies
+    implementation(libs.room.runtime)
+    annotationProcessor(libs.room.compiler)
+    implementation(libs.sqlcipher)
 }
