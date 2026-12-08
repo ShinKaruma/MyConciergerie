@@ -18,6 +18,7 @@ import androidx.viewpager2.widget.ViewPager2;
 
 import com.ShinKaruma.conciergerie.account.AccountFragment;
 import com.ShinKaruma.conciergerie.adders.AddAppartmentActivity;
+import com.ShinKaruma.conciergerie.adders.AddLocationDialog;
 import com.ShinKaruma.conciergerie.services.ServiceCatalogFragment;
 import com.ShinKaruma.conciergerie.network.APIClient;
 import com.ShinKaruma.conciergerie.network.APIInterface;
@@ -205,8 +206,6 @@ public class HomeFragment extends Fragment {
     }
 
     private void openAddRental() {
-        Toast.makeText(requireContext(),
-                "Ajouter une location",
-                Toast.LENGTH_SHORT).show();
+        AddLocationDialog.open(getParentFragmentManager());
     }
 }

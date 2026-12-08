@@ -149,4 +149,14 @@
     <string name="offline_access_expired">Reconnecte-toi à Internet pour vérifier ton compte et synchroniser tes données. Tes données enregistrées sont toujours sur cet appareil.</string>
     <string name="offline_access_retry">Vérifier la connexion</string>
     <string name="offline_access_warning">Hors ligne · reconnecte-toi sous %1$dh %2$02d</string>
+    <string name="add_location_title">Ajouter une location</string>
+    <string name="add_location_apartment">Appartement</string>
+    <string name="add_location_tenant">Informations du locataire (facultatif)</string>
+    <string name="add_location_invalid_dates">Le départ doit être postérieur à l’arrivée.</string>
+    <string name="add_location_no_apartment">Aucun appartement accessible pour le moment.</string>
+    <string name="add_location_network_error">Une connexion est nécessaire pour enregistrer la location.</string>
+    <string name="add_location_overlap">Cet appartement a déjà une location sur ce créneau.</string>
+    <string name="add_location_access_error">Tu n’as pas accès à cet appartement.</string>
+    <string name="add_location_invalid_data">Vérifie les dates et les informations du locataire.</string>
+    <string name="add_location_success">Location créée.</string>
 </resources>

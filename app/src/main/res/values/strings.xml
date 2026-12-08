@@ -196,4 +196,14 @@
     <string name="offline_access_expired">Reconnect to the internet to verify your account and synchronize your data. Your saved data is still on this device.</string>
     <string name="offline_access_retry">Check connection</string>
     <string name="offline_access_warning">Offline · reconnect within %1$dh %2$02dm</string>
+    <string name="add_location_title">Add booking</string>
+    <string name="add_location_apartment">Apartment</string>
+    <string name="add_location_tenant">Tenant details (optional)</string>
+    <string name="add_location_invalid_dates">Departure must be after arrival.</string>
+    <string name="add_location_no_apartment">No accessible apartments are available yet.</string>
+    <string name="add_location_network_error">Connect to the internet to save the booking.</string>
+    <string name="add_location_overlap">This apartment already has a booking during these hours.</string>
+    <string name="add_location_access_error">You do not have access to this apartment.</string>
+    <string name="add_location_invalid_data">Check the dates and tenant details.</string>
+    <string name="add_location_success">Booking created.</string>
 </resources>

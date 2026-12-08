@@ -89,6 +89,13 @@ public final class BusinessSync {
         start(context, null);
     }
 
+    public static synchronized void requestAfterWrite(Context context) {
+        Run existing = active;
+        if (start(context, null) && existing != null && active == existing) {
+            existing.repeatAfterWrite = true;
+        }
+    }
+
     static synchronized boolean start(Context context, Runnable finished) {
         Context app = context.getApplicationContext();
         SessionManager sessions = SessionManager.getInstance(app);
@@ -121,7 +128,12 @@ public final class BusinessSync {
         List<Runnable> callbacks;
         synchronized (BusinessSync.class) {
             callbacks = new ArrayList<>(run.finished);
-            if (active == run) active = null;
+            if (active == run) {
+                active = null;
+                if (run.repeatAfterWrite && run.session.isSessionActive(run.generation)) {
+                    request(run.context);
+                }
+            }
         }
         for (Runnable callback : callbacks) MAIN.post(callback);
     }
@@ -183,6 +195,7 @@ public final class BusinessSync {
         final long generation;
         final List<Runnable> finished = new ArrayList<>();
         boolean foregroundRequested;
+        boolean repeatAfterWrite;
         volatile boolean cancelled;
         volatile Call<?> current;
 

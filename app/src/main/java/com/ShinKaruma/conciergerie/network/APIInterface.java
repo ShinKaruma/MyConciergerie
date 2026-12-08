@@ -9,6 +9,7 @@ import com.ShinKaruma.conciergerie.pojo.CatalogService;
 import com.ShinKaruma.conciergerie.pojo.LocationServiceSummary;
 import com.ShinKaruma.conciergerie.pojo.LocationDetail;
 import com.ShinKaruma.conciergerie.adders.LocationDates;
+import com.ShinKaruma.conciergerie.adders.LocationCreateRequest;
 import com.ShinKaruma.conciergerie.pojo.Concierge;
 import com.ShinKaruma.conciergerie.pojo.PlanningDay;
 import com.ShinKaruma.conciergerie.pojo.Proprietaire;
@@ -96,6 +97,9 @@ public interface APIInterface {
 
     @POST("location_services")
     Call<LocationServiceSummary> addLocationService(@Body LocationServiceRequest request);
+
+    @POST("locations")
+    Call<LocationDetail> createLocation(@Body LocationCreateRequest location);
 
     @GET("locations/{id}")
     Call<LocationDetail> getLocation(@Path("id") int id);

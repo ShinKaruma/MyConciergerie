@@ -1,9 +1,6 @@
 package com.ShinKaruma.conciergerie.details;
 
-import android.app.DatePickerDialog;
-import android.app.TimePickerDialog;
 import android.os.Bundle;
-import android.text.format.DateFormat;
 import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -19,6 +16,7 @@ import androidx.fragment.app.Fragment;
 
 import com.ShinKaruma.conciergerie.R;
 import com.ShinKaruma.conciergerie.adders.LocationDates;
+import com.ShinKaruma.conciergerie.adders.RentalDatePicker;
 import com.ShinKaruma.conciergerie.database.AppDatabase;
 import com.ShinKaruma.conciergerie.network.APIClient;
 import com.ShinKaruma.conciergerie.network.APIInterface;
@@ -207,7 +205,7 @@ public class LocationDetailFragment extends Fragment {
     }
 
     private void editDates() {
-        ZoneId zone = ZoneId.systemDefault();
+        ZoneId zone = RentalDatePicker.ZONE;
         ZonedDateTime[] dates = {
                 location.getDateDebut().toInstant().atZone(zone),
                 location.getDateFin().toInstant().atZone(zone)
@@ -223,11 +221,11 @@ public class LocationDetailFragment extends Fragment {
         });
         updateDateButton(arrival, R.string.location_arrival_date, dates[0]);
         updateDateButton(departure, R.string.location_departure_date, dates[1]);
-        arrival.setOnClickListener(v -> chooseDate(dates[0], date -> {
+        arrival.setOnClickListener(v -> RentalDatePicker.pick(requireContext(), dates[0], date -> {
             dates[0] = date;
             updateDateButton(arrival, R.string.location_arrival_date, date);
         }));
-        departure.setOnClickListener(v -> chooseDate(dates[1], date -> {
+        departure.setOnClickListener(v -> RentalDatePicker.pick(requireContext(), dates[1], date -> {
             dates[1] = date;
             updateDateButton(departure, R.string.location_departure_date, date);
         }));
@@ -240,22 +238,13 @@ public class LocationDetailFragment extends Fragment {
                 .create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (dates[1].isBefore(dates[0])) {
+            if (!dates[1].isAfter(dates[0])) {
                 form.findViewById(R.id.locationDateError).setVisibility(View.VISIBLE);
                 return;
             }
             dialog.dismiss();
             saveDates(new LocationDates(dates[0].toInstant(), dates[1].toInstant()));
         });
-    }
-
-    private void chooseDate(ZonedDateTime current, Consumer<ZonedDateTime> result) {
-        new DatePickerDialog(requireContext(), (picker, year, month, day) -> {
-            LocalDate date = LocalDate.of(year, month + 1, day);
-            new TimePickerDialog(requireContext(), (time, hours, minutes) ->
-                    result.accept(date.atTime(hours, minutes).atZone(current.getZone())),
-                    current.getHour(), current.getMinute(), DateFormat.is24HourFormat(requireContext())).show();
-        }, current.getYear(), current.getMonthValue() - 1, current.getDayOfMonth()).show();
     }
 
     private void updateDateButton(Button button, int label, ZonedDateTime value) {
@@ -273,6 +262,9 @@ public class LocationDetailFragment extends Fragment {
                 updateCache(view, updated, () -> render(view, updated));
             } else {
                 showMutationError();
+                if (response.code() == 409) {
+                    Toast.makeText(requireContext(), R.string.add_location_overlap, Toast.LENGTH_LONG).show();
+                }
             }
         }, this::showMutationError));
     }
