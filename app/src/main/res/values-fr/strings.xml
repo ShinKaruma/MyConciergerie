@@ -159,4 +159,18 @@
     <string name="add_location_access_error">Tu n’as pas accès à cet appartement.</string>
     <string name="add_location_invalid_data">Vérifie les dates et les informations du locataire.</string>
     <string name="add_location_success">Location créée.</string>
+    <string name="service_complete_action">Réaliser</string>
+    <string name="service_cancel_action">Annuler la prestation</string>
+    <string name="service_complete_confirm">Confirmer la réalisation de « %1$s » ?</string>
+    <string name="service_cancel_confirm">Confirmer l’annulation de la prestation prévue « %1$s » ?</string>
+    <string name="service_actual_duration">Durée réelle (minutes)</string>
+    <string name="service_custom_amount">Montant (€)</string>
+    <string name="service_invalid_duration">Saisis une durée en minutes entières.</string>
+    <string name="service_invalid_amount">Saisis un montant valide avec deux décimales au maximum.</string>
+    <string name="service_action_network_error">Une connexion est nécessaire pour modifier la prestation.</string>
+    <string name="service_action_forbidden">Tu n’as pas l’autorisation de modifier cette prestation.</string>
+    <string name="service_action_conflict">Cette prestation n’est plus au statut prévu.</string>
+    <string name="service_action_invalid">Vérifie la durée ou le montant saisi.</string>
+    <string name="service_summary_separator">" · "</string>
+    <string name="service_duration_value">%1$d min</string>
 </resources>

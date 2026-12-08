@@ -3,6 +3,7 @@ package com.ShinKaruma.conciergerie.network;
 
 import com.ShinKaruma.conciergerie.adders.AppartementCreateDTO;
 import com.ShinKaruma.conciergerie.adders.LocationServiceRequest;
+import com.ShinKaruma.conciergerie.adders.PrestationActionRequest;
 import com.ShinKaruma.conciergerie.pojo.Appartement;
 import com.ShinKaruma.conciergerie.pojo.CalendarEvent;
 import com.ShinKaruma.conciergerie.pojo.CatalogService;
@@ -97,6 +98,12 @@ public interface APIInterface {
 
     @POST("location_services")
     Call<LocationServiceSummary> addLocationService(@Body LocationServiceRequest request);
+
+    @POST("location_services/{id}/realiser")
+    Call<LocationServiceSummary> completeLocationService(@Path("id") int id, @Body PrestationActionRequest data);
+
+    @POST("location_services/{id}/annuler")
+    Call<LocationServiceSummary> cancelLocationService(@Path("id") int id, @Body PrestationActionRequest data);
 
     @POST("locations")
     Call<LocationDetail> createLocation(@Body LocationCreateRequest location);

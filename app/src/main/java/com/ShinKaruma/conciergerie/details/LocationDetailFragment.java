@@ -6,6 +6,8 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.EditText;
+import android.text.InputType;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -17,12 +19,15 @@ import androidx.fragment.app.Fragment;
 import com.ShinKaruma.conciergerie.R;
 import com.ShinKaruma.conciergerie.adders.LocationDates;
 import com.ShinKaruma.conciergerie.adders.RentalDatePicker;
+import com.ShinKaruma.conciergerie.adders.PrestationActionRequest;
 import com.ShinKaruma.conciergerie.database.AppDatabase;
 import com.ShinKaruma.conciergerie.network.APIClient;
 import com.ShinKaruma.conciergerie.network.APIInterface;
 import com.ShinKaruma.conciergerie.network.SessionManager;
 import com.ShinKaruma.conciergerie.pojo.LocationDetail;
 import com.ShinKaruma.conciergerie.pojo.LocationServiceSummary;
+import com.ShinKaruma.conciergerie.pojo.User;
+import com.ShinKaruma.conciergerie.sync.BusinessSync;
 import com.ShinKaruma.conciergerie.repository.ScheduleRepository;
 import com.ShinKaruma.conciergerie.repository.BusinessSyncRepository;
 import com.google.android.material.appbar.MaterialToolbar;
@@ -33,6 +38,9 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
+import java.math.BigDecimal;
+import java.text.NumberFormat;
+import java.util.Currency;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -93,6 +101,7 @@ public class LocationDetailFragment extends Fragment {
                         location.addService(service);
                         render(view, location);
                         saveCachedLocation(location);
+                        BusinessSync.requestAfterWrite(requireContext());
                     }
                 });
 
@@ -184,14 +193,114 @@ public class LocationDetailFragment extends Fragment {
                 .setVisibility(entries == null || entries.isEmpty() ? View.VISIBLE : View.GONE);
         if (entries != null) {
             for (LocationServiceSummary service : entries) {
-                View row = getLayoutInflater().inflate(android.R.layout.simple_list_item_2, services, false);
-                text(row, android.R.id.text1, service.getNomServiceApplique());
-                text(row, android.R.id.text2, getString(R.string.location_service_quantity,
-                        service.getQuantite(), serviceStatus(service.getStatut())));
-                services.addView(row);
+                addServiceRow(services, service);
             }
         }
         setActionsEnabled(true);
+    }
+
+    private void addServiceRow(LinearLayout services, LocationServiceSummary service) {
+        View row = getLayoutInflater().inflate(R.layout.item_location_service, services, false);
+        text(row, R.id.locationServiceName, service.getNomServiceApplique());
+        String summary = getString(R.string.location_service_quantity, service.getQuantite(), serviceStatus(service.getStatut()));
+        if (service.getMontantTotal() != null) {
+            NumberFormat euro = NumberFormat.getCurrencyInstance(getResources().getConfiguration().getLocales().get(0));
+            euro.setCurrency(Currency.getInstance("EUR"));
+            summary += getString(R.string.service_summary_separator)
+                    + euro.format(BigDecimal.valueOf(service.getMontantTotal(), 2));
+        }
+        if (service.getDureeReelle() != null) {
+            summary += getString(R.string.service_summary_separator)
+                    + getString(R.string.service_duration_value, service.getDureeReelle());
+        }
+        text(row, R.id.locationServiceSummary, summary);
+
+        User user = session.getCurrentUser();
+        boolean canAct = user != null && "CONCIERGE".equals(user.getType())
+                && service.getId() > 0 && "PREVUE".equals(service.getStatut());
+        row.findViewById(R.id.locationServiceActions).setVisibility(canAct ? View.VISIBLE : View.GONE);
+        View complete = row.findViewById(R.id.locationServiceComplete);
+        complete.setEnabled(service.getTypeTarificationApplique() != null);
+        complete.setOnClickListener(v -> confirmServiceAction(service, true));
+        row.findViewById(R.id.locationServiceCancel).setOnClickListener(v -> confirmServiceAction(service, false));
+        services.addView(row);
+    }
+
+    private void confirmServiceAction(LocationServiceSummary service, boolean realize) {
+        if (mutation != null) return;
+        String type = service.getTypeTarificationApplique();
+        boolean hourly = realize && "HORAIRE".equals(type);
+        boolean custom = realize && "PERSONNALISE".equals(type);
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(realize ? R.string.service_complete_action : R.string.service_cancel_action)
+                .setMessage(getString(realize ? R.string.service_complete_confirm : R.string.service_cancel_confirm,
+                        service.getNomServiceApplique()))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(realize ? R.string.service_complete_action : R.string.service_cancel_action, null);
+
+        EditText input;
+        if (hourly || custom) {
+            View form = getLayoutInflater().inflate(R.layout.dialog_service_action, null);
+            input = form.findViewById(R.id.serviceActionValue);
+            com.google.android.material.textfield.TextInputLayout field = form.findViewById(R.id.serviceActionField);
+            field.setHint(hourly ? R.string.service_actual_duration : R.string.service_custom_amount);
+            input.setInputType(InputType.TYPE_CLASS_NUMBER | (custom ? InputType.TYPE_NUMBER_FLAG_DECIMAL : 0));
+            builder.setView(form);
+        } else {
+            input = null;
+        }
+        AlertDialog confirm = builder.create();
+        confirm.show();
+        confirm.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            Integer minutes = null;
+            Integer cents = null;
+            if (input != null) {
+                try {
+                    String value = input.getText().toString().trim();
+                    if (hourly) minutes = PrestationActionRequest.minutes(value);
+                    if (custom) cents = PrestationActionRequest.cents(value);
+                } catch (IllegalArgumentException | ArithmeticException error) {
+                    input.setError(getString(hourly ? R.string.service_invalid_duration : R.string.service_invalid_amount));
+                    return;
+                }
+            }
+            confirm.dismiss();
+            submitServiceAction(service, realize, new PrestationActionRequest(minutes, cents));
+        });
+    }
+
+    private void submitServiceAction(LocationServiceSummary service, boolean realize, PrestationActionRequest data) {
+        if (mutation != null || !session.isSessionActive(generation)) return;
+        if (!BusinessSync.isOnline(requireContext())) {
+            showMutationError(R.string.service_action_network_error);
+            return;
+        }
+
+        View view = requireView();
+        Call<LocationServiceSummary> call = realize
+                ? api.completeLocationService(service.getId(), data)
+                : api.cancelLocationService(service.getId(), data);
+        mutation = call;
+        setActionsEnabled(false);
+        call.enqueue(result(view, response -> {
+            LocationServiceSummary updated = response.body();
+            if (response.isSuccessful() && updated != null && location != null) {
+                mutation = null;
+                location.addService(updated);
+                render(view, location);
+                saveCachedLocation(location);
+                BusinessSync.requestAfterWrite(requireContext());
+                return;
+            }
+            if (response.errorBody() != null) response.errorBody().close();
+            showMutationError(switch (response.code()) {
+                case 401, 403, 404 -> R.string.service_action_forbidden;
+                case 409 -> R.string.service_action_conflict;
+                case 400, 422 -> R.string.service_action_invalid;
+                default -> R.string.error_api_access;
+            });
+            if (response.code() == 409) loadLocation(view);
+        }, () -> showMutationError(R.string.service_action_network_error)));
     }
 
     private String serviceStatus(String status) {
@@ -261,10 +370,7 @@ public class LocationDetailFragment extends Fragment {
             if (response.isSuccessful() && updated != null) {
                 updateCache(view, updated, () -> render(view, updated));
             } else {
-                showMutationError();
-                if (response.code() == 409) {
-                    Toast.makeText(requireContext(), R.string.add_location_overlap, Toast.LENGTH_LONG).show();
-                }
+                showMutationError(response.code() == 409 ? R.string.add_location_overlap : R.string.error_api_access);
             }
         }, this::showMutationError));
     }
@@ -342,9 +448,13 @@ public class LocationDetailFragment extends Fragment {
     }
 
     private void showMutationError() {
+        showMutationError(R.string.error_api_access);
+    }
+
+    private void showMutationError(int message) {
         mutation = null;
         setActionsEnabled(true);
-        Toast.makeText(requireContext(), R.string.error_api_access, Toast.LENGTH_LONG).show();
+        Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
     }
 
     private void setActionsEnabled(boolean enabled) {

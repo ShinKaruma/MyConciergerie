@@ -206,4 +206,18 @@
     <string name="add_location_access_error">You do not have access to this apartment.</string>
     <string name="add_location_invalid_data">Check the dates and tenant details.</string>
     <string name="add_location_success">Booking created.</string>
+    <string name="service_complete_action">Complete</string>
+    <string name="service_cancel_action">Cancel service</string>
+    <string name="service_complete_confirm">Complete the service “%1$s”?</string>
+    <string name="service_cancel_confirm">Cancel the planned service “%1$s”?</string>
+    <string name="service_actual_duration">Actual duration (minutes)</string>
+    <string name="service_custom_amount">Amount (€)</string>
+    <string name="service_invalid_duration">Enter a duration in whole minutes.</string>
+    <string name="service_invalid_amount">Enter a valid amount with at most two decimals.</string>
+    <string name="service_action_network_error">Connect to the internet to update the service.</string>
+    <string name="service_action_forbidden">You do not have permission to change this service.</string>
+    <string name="service_action_conflict">This service is no longer planned.</string>
+    <string name="service_action_invalid">Check the duration or amount.</string>
+    <string name="service_summary_separator">" · "</string>
+    <string name="service_duration_value">%1$d min</string>
 </resources>

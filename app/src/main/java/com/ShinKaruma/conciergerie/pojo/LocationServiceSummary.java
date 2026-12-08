@@ -9,6 +9,9 @@ public final class LocationServiceSummary implements Serializable {
     private int quantite;
     private String nomServiceApplique;
     private String statut;
+    private String typeTarificationApplique;
+    private Integer montantTotal;
+    private Integer dureeReelle;
 
     public int getId() {
         return id;
@@ -20,6 +23,18 @@ public final class LocationServiceSummary implements Serializable {
 
     public String getNomServiceApplique() {
         return nomServiceApplique;
+    }
+
+    public String getTypeTarificationApplique() {
+        return typeTarificationApplique;
+    }
+
+    public Integer getMontantTotal() {
+        return montantTotal;
+    }
+
+    public Integer getDureeReelle() {
+        return dureeReelle;
     }
 
     public String getStatut() {
