@@ -1,6 +1,5 @@
 package com.ShinKaruma.conciergerie.cardAdapters;
 
-import android.content.Context;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -11,19 +10,19 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.ShinKaruma.conciergerie.R;
-import com.ShinKaruma.conciergerie.pojo.PlanningDay;
-import com.ShinKaruma.conciergerie.pojo.PlanningEvent;
+import com.ShinKaruma.conciergerie.pojo.PlanningDaySummary;
+
+import java.util.Collections;
 
 import java.util.List;
 
 public class PlanningAdapter extends RecyclerView.Adapter<PlanningAdapter.DayViewHolder> {
 
-    private List<PlanningDay> days;
-    private Context context;
+    private List<PlanningDaySummary> days = Collections.emptyList();
 
-    public PlanningAdapter(List<PlanningDay> days, Context context) {
+    public void setDays(List<PlanningDaySummary> days) {
         this.days = days;
-        this.context = context;
+        notifyDataSetChanged();
     }
 
     @NonNull
@@ -37,14 +36,14 @@ public class PlanningAdapter extends RecyclerView.Adapter<PlanningAdapter.DayVie
     @Override
     public void onBindViewHolder(@NonNull DayViewHolder holder, int position) {
 
-        PlanningDay day = days.get(position);
-        holder.tvDayTitle.setText(day.getDate());
+        PlanningDaySummary day = days.get(position);
+        holder.tvDayTitle.setText(day.date);
 
         holder.containerEvents.removeAllViews();
 
-        for (PlanningEvent event : day.getEvents()) {
+        for (PlanningDaySummary.Event event : day.events) {
 
-            View eventView = LayoutInflater.from(context)
+            View eventView = LayoutInflater.from(holder.itemView.getContext())
                     .inflate(R.layout.item_planning_event, holder.containerEvents, false);
 
             TextView tvType = eventView.findViewById(R.id.tvType);
@@ -52,17 +51,16 @@ public class PlanningAdapter extends RecyclerView.Adapter<PlanningAdapter.DayVie
             TextView tvLocataire = eventView.findViewById(R.id.tvLocataire);
 
             tvType.setText(
-                    event.getType().equals("ARRIVEE")
+                    "ARRIVEE".equals(event.type)
                             ? "Arrivée"
                             : "Départ"
             );
 
-            tvAppartement.setText(event.getLocation().getAppartement().getNom());
-            if (event.getLocation().getLocataire() != null) {
-                tvLocataire.setText(event.getLocation().getLocataire().toString());
-            }else{
-
-                tvLocataire.setText(context.getString(R.string.no_locataire_name));
+            tvAppartement.setText(event.appartementName);
+            if (event.tenantName == null) {
+                tvLocataire.setText(R.string.no_locataire_name);
+            } else {
+                tvLocataire.setText(event.tenantName);
             }
 
             holder.containerEvents.addView(eventView);

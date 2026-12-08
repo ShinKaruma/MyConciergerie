@@ -1,62 +1,95 @@
 package com.ShinKaruma.conciergerie;
 
 import android.os.Bundle;
-
-import androidx.annotation.NonNull;
-import androidx.fragment.app.Fragment;
-import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
-
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Toast;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.fragment.app.Fragment;
+import androidx.lifecycle.LiveData;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.ShinKaruma.conciergerie.cardAdapters.PlanningAdapter;
 import com.ShinKaruma.conciergerie.network.APIClient;
-import com.ShinKaruma.conciergerie.network.APIInterface;
-import com.ShinKaruma.conciergerie.pojo.PlanningDay;
+import com.ShinKaruma.conciergerie.network.SessionManager;
+import com.ShinKaruma.conciergerie.pojo.PlanningDaySummary;
+import com.ShinKaruma.conciergerie.repository.ScheduleRepository;
 
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import retrofit2.Call;
-import retrofit2.Callback;
-import retrofit2.Response;
-
 
 public class LocationFragment extends Fragment {
-
-    private RecyclerView recyclerPlanning;
+    private LiveData<List<PlanningDaySummary>> cachedPlanning;
+    private Call<?> refresh;
 
     @Override
-    public View onCreateView(LayoutInflater inflater, ViewGroup container,
-                             Bundle savedInstanceState) {
+    public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         return inflater.inflate(R.layout.fragment_location, container, false);
     }
 
     @Override
     public void onViewCreated(@NonNull View view, Bundle savedInstanceState) {
-        recyclerPlanning = view.findViewById(R.id.recyclerPlanning);
-        recyclerPlanning.setLayoutManager(new LinearLayoutManager(getContext()));
+        super.onViewCreated(view, savedInstanceState);
+        RecyclerView recycler = view.findViewById(R.id.recyclerPlanning);
+        TextView status = view.findViewById(R.id.planningStatus);
+        recycler.setLayoutManager(new LinearLayoutManager(requireContext()));
+        PlanningAdapter adapter = new PlanningAdapter();
+        recycler.setAdapter(adapter);
 
-        APIInterface api = APIClient.createApi(getContext());
+        SessionManager session = SessionManager.getInstance(requireContext());
+        session.observeActiveSession().observe(getViewLifecycleOwner(), generation -> {
+            stopObserving();
+            adapter.setDays(Collections.emptyList());
+            status.setVisibility(View.GONE);
+            if (generation == null || !session.isSessionActive(generation)) {
+                return;
+            }
 
-        api.getPlanning().enqueue(new Callback<List<PlanningDay>>() {
-            @Override
-            public void onResponse(Call<List<PlanningDay>> call, Response<List<PlanningDay>> response) {
-                if (response.isSuccessful() && response.body() != null) {
-
-                    PlanningAdapter adapter =
-                            new PlanningAdapter(response.body(), getContext());
-
-                    recyclerPlanning.setAdapter(adapter);
+            ScheduleRepository repository = new ScheduleRepository(
+                    session, generation, APIClient.createApi(requireContext()));
+            cachedPlanning = repository.observePlanning();
+            cachedPlanning.observe(getViewLifecycleOwner(), days -> {
+                if (!session.isSessionActive(generation)) {
+                    return;
                 }
-            }
-
-            @Override
-            public void onFailure(Call<List<PlanningDay>> call, Throwable t) {
-                Toast.makeText(getContext(), "Erreur planning", Toast.LENGTH_SHORT).show();
-            }
+                List<PlanningDaySummary> upcoming = new ArrayList<>();
+                if (days != null) {
+                    String today = LocalDate.now().toString();
+                    for (PlanningDaySummary day : days) {
+                        if (day.date.compareTo(today) >= 0) {
+                            upcoming.add(day);
+                        }
+                    }
+                }
+                adapter.setDays(upcoming);
+                status.setText(days == null ? R.string.schedule_not_synced : R.string.planning_empty);
+                status.setVisibility(upcoming.isEmpty() ? View.VISIBLE : View.GONE);
+            });
+            refresh = repository.refreshPlanning();
         });
+    }
+
+    private void stopObserving() {
+        if (cachedPlanning != null) {
+            cachedPlanning.removeObservers(getViewLifecycleOwner());
+            cachedPlanning = null;
+        }
+        if (refresh != null) {
+            refresh.cancel();
+            refresh = null;
+        }
+    }
+
+    @Override
+    public void onDestroyView() {
+        stopObserving();
+        super.onDestroyView();
     }
 }

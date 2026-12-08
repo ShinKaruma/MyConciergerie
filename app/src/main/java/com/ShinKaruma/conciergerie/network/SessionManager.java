@@ -2,6 +2,10 @@ package com.ShinKaruma.conciergerie.network;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+
+import androidx.lifecycle.LiveData;
+import androidx.lifecycle.MutableLiveData;
+
 import com.ShinKaruma.conciergerie.database.AppDatabase;
 import com.ShinKaruma.conciergerie.pojo.User;
 import java.util.Objects;
@@ -11,8 +15,10 @@ public class SessionManager {
     private static final String PREF_NAME = "auth_prefs";
     private static final String KEY_ACCESS = "access_token";
     private static final String KEY_REFRESH = "refresh_token";
+    private static final String KEY_USER_ID = "user_id";
     private final Context appContext;
     private final SharedPreferences prefs;
+    private final MutableLiveData<Long> activeSession;
     private User currentUser;
     private Integer currentUserId;
     private long sessionGeneration;
@@ -21,6 +27,11 @@ public class SessionManager {
     private SessionManager(Context context) {
         appContext = context.getApplicationContext();
         prefs = appContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+        int storedUserId = prefs.getInt(KEY_USER_ID, 0);
+        if (storedUserId > 0 && getAccessToken() != null) {
+            currentUserId = storedUserId;
+        }
+        activeSession = new MutableLiveData<>(currentUserId != null ? sessionGeneration : null);
     }
 
     public static synchronized SessionManager getInstance(Context context) {
@@ -103,6 +114,10 @@ public class SessionManager {
         return token != null && !JwtUtils.isExpired(token);
     }
 
+    public LiveData<Long> observeActiveSession() {
+        return activeSession;
+    }
+
     public synchronized User getCurrentUser() { return currentUser; }
     public synchronized Integer getCurrentUserId() { return currentUserId; }
     public synchronized long getSessionGeneration() { return sessionGeneration; }
@@ -118,7 +133,11 @@ public class SessionManager {
             return false;
         }
         currentUser = user;
-        currentUserId = user.getId();
+        if (currentUserId == null) {
+            currentUserId = user.getId();
+            prefs.edit().putInt(KEY_USER_ID, currentUserId).apply();
+            activeSession.postValue(sessionGeneration);
+        }
         return true;
     }
 
@@ -140,6 +159,7 @@ public class SessionManager {
         currentUser = null;
         currentUserId = null;
         prefs.edit().clear().apply();
+        activeSession.postValue(null);
         AppDatabase.closeInstance();
     }
 }

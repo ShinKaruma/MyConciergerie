@@ -11,7 +11,7 @@ import retrofit2.converter.gson.GsonConverterFactory;
 
 public class APIClient {
 
-    private static final String BASE_URL = "http://192.168.3.24:8000/api/";
+    private static final String BASE_URL = "http://192.168.3.128:8080/api/";
 
     private static Retrofit retrofit;
 
@@ -43,7 +43,7 @@ public class APIClient {
 
 
         retrofit = new Retrofit.Builder()
-                .baseUrl("http://192.168.3.24:8000/api/")
+                .baseUrl(BASE_URL)
 
                 .addConverterFactory(GsonConverterFactory.create())
                 .client(client)

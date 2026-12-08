@@ -91,4 +91,6 @@
     <string name="appartement_status_rented">🔴 Rented</string>
     <string name="kit_count">"Number of kits available : "</string>
     <string name="planning" translatable="false">Planning</string>
+    <string name="schedule_not_synced">No data synced yet</string>
+    <string name="planning_empty">No upcoming arrivals or departures</string>
 </resources>

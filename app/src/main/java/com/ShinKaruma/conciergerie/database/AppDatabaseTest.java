@@ -21,6 +21,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.Assert.*;
@@ -228,6 +230,47 @@ public class AppDatabaseTest {
                 unencryptedDatabase.close();
             }
         }
+    }
+
+    @Test
+    public void apartmentRefreshKeepsIdsAndPersistsAcrossReopen() {
+        AppartementDao dao = AppDatabase.getInstance(context, databaseA).appartementDao();
+        AppartementEntity initial = new AppartementEntity();
+        initial.userId = 42;
+        initial.serverId = 100;
+        initial.name = "Appartement initial";
+
+        AppartementEntity stale = new AppartementEntity();
+        stale.userId = 42;
+        stale.serverId = 101;
+        stale.name = "Appartement retiré";
+
+        dao.replaceForUser(42, Arrays.asList(initial, stale));
+        int localId = dao.findForUser(42).get(0).id;
+
+        AppartementEntity updated = new AppartementEntity();
+        updated.userId = 42;
+        updated.serverId = 100;
+        updated.name = "Appartement actualisé";
+        updated.address = "5 rue du Port";
+        updated.ownerName = "Propriétaire Test";
+        updated.kitsAvailable = 2;
+        updated.occupied = true;
+        dao.replaceForUser(42, Collections.singletonList(updated));
+
+        AppDatabase.closeInstance();
+        dao = AppDatabase.getInstance(context, databaseA).appartementDao();
+        List<AppartementEntity> restored = dao.findForUser(42);
+        assertEquals(1, restored.size());
+        AppartementEntity cached = restored.get(0);
+        assertEquals(localId, cached.id);
+        assertEquals(100, cached.serverId);
+        assertEquals("Appartement actualisé", cached.name);
+        assertEquals("5 rue du Port", cached.address);
+        assertEquals("Propriétaire Test", cached.ownerName);
+        assertEquals(2, cached.kitsAvailable);
+        assertTrue(cached.occupied);
+        assertTrue(dao.findForUser(43).isEmpty());
     }
 
     private int countAppartements(AppDatabase database) {

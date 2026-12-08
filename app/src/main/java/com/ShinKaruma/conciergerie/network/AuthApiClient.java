@@ -6,7 +6,7 @@ import retrofit2.converter.gson.GsonConverterFactory;
 
 public class AuthApiClient {
 
-    private static final String BASE_URL = "http://192.168.3.24:8000/api/";
+    private static final String BASE_URL = "http://192.168.3.128:8080/api/";
 
     private static Retrofit retrofit;
 

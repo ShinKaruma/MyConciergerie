@@ -7,6 +7,8 @@ import androidx.room.Database;
 import androidx.room.Room;
 import androidx.room.RoomDatabase;
 import androidx.room.TypeConverters;
+import androidx.room.migration.Migration;
+import androidx.sqlite.db.SupportSQLiteDatabase;
 
 import com.ShinKaruma.conciergerie.util.SqlCipherKeyProvider;
 
@@ -15,9 +17,10 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory;
 @Database(
         entities = {
                 AppartementEntity.class,
-                LocationEntity.class
+                LocationEntity.class,
+                ScheduleSnapshot.class
         },
-        version = 1,
+        version = 3,
         exportSchema = true
 )
 @TypeConverters(DateConverter.class)
@@ -27,12 +30,32 @@ public abstract class AppDatabase extends RoomDatabase {
         System.loadLibrary("sqlcipher");
     }
 
+    private static final Migration MIGRATION_1_2 = new Migration(1, 2) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE appartements ADD COLUMN address TEXT");
+            database.execSQL("ALTER TABLE appartements ADD COLUMN ownerName TEXT");
+            database.execSQL("ALTER TABLE appartements ADD COLUMN kitsAvailable INTEGER NOT NULL DEFAULT 0");
+            database.execSQL("ALTER TABLE appartements ADD COLUMN occupied INTEGER NOT NULL DEFAULT 0");
+        }
+    };
+
+    private static final Migration MIGRATION_2_3 = new Migration(2, 3) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("CREATE TABLE IF NOT EXISTS schedule_snapshots "
+                    + "(kind TEXT NOT NULL PRIMARY KEY, payload TEXT NOT NULL)");
+        }
+    };
+
     private static AppDatabase INSTANCE;
     private static String currentDatabaseName;
 
     public abstract AppartementDao appartementDao();
 
     public abstract LocationDao locationDao();
+
+    public abstract ScheduleSnapshotDao scheduleSnapshotDao();
 
     @NonNull
     public static synchronized AppDatabase getInstance(
@@ -65,6 +88,7 @@ public abstract class AppDatabase extends RoomDatabase {
                         dbName
                 )
                 .openHelperFactory(factory)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build();
 
         currentDatabaseName = dbName;

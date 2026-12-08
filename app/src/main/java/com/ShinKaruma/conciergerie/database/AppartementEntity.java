@@ -18,5 +18,12 @@ public class AppartementEntity {
     @ColumnInfo(name = "name")
     public String name;
 
-    // Additional fields can be added as needed
+    public String address;
+    public String ownerName;
+
+    @ColumnInfo(defaultValue = "0")
+    public int kitsAvailable;
+
+    @ColumnInfo(defaultValue = "0")
+    public boolean occupied;
 }

@@ -44,4 +44,6 @@
     <string name="appartement_status_free">🟢 Libre</string>
     <string name="appartement_status_rented">🔴 En location</string>
     <string name="kit_count">"Nombre de kits disponibles : "</string>
+    <string name="schedule_not_synced">Aucune donnée synchronisée pour le moment</string>
+    <string name="planning_empty">Aucune arrivée ni aucun départ à venir</string>
 </resources>

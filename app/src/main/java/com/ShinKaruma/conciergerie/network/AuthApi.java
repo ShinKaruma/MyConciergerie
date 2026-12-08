@@ -12,7 +12,7 @@ public interface AuthApi {
     @POST("login_check")
     Call<TokenPair> login(@Body LoginRequest login);
 
-    @POST("token/refresh/")
+    @POST("token/refresh")
     Call<TokenPair> refresh(@Body RefreshRequest request);
 
     @POST("register")

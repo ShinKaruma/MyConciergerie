@@ -1,6 +1,5 @@
 package com.ShinKaruma.conciergerie.cardAdapters;
 
-import android.graphics.Color;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -49,9 +48,7 @@ public class DayEventAdapter
         );
 
         // Couleur propriétaire en bordure
-        holder.card.setStrokeColor(
-                Color.parseColor(event.proprietaireColor)
-        );
+        holder.card.setStrokeColor(event.getDisplayColor());
         holder.card.setStrokeWidth(4);
     }
 
