@@ -19,5 +19,15 @@ public final class LocationCreateRequest {
         locataire = name.isEmpty() && given.isEmpty() && number.isEmpty() ? null : new Tenant(name, given, number);
     }
 
-    private record Tenant(String nom, String prenom, String telephone) {}
+    private static final class Tenant {
+        private final String nom;
+        private final String prenom;
+        private final String telephone;
+
+        Tenant(String name, String firstName, String phone) {
+            nom = name;
+            prenom = firstName;
+            telephone = phone;
+        }
+    }
 }

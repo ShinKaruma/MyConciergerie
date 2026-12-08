@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
+import java.util.ArrayList;
 import java.util.List;
 
 import retrofit2.Call;
@@ -99,7 +100,7 @@ public final class AddLocationDialog extends DialogFragment {
                         .observeForUser(sessions.getCurrentUserId()).observe(this, this::showApartments);
                 BusinessSync.request(requireContext());
             } else {
-                status.setText(R.string.add_location_access_error);
+                showStatus(R.string.add_location_access_error);
             }
         });
         return dialog;
@@ -109,8 +110,10 @@ public final class AddLocationDialog extends DialogFragment {
         if (!sessions.isSessionActive(generation) || getDialog() == null) return;
         ApartmentChoice old = (ApartmentChoice) apartmentPicker.getSelectedItem();
         int expected = old == null ? chosenApartment : old.id();
-        List<ApartmentChoice> choices = apartments.stream()
-                .map(row -> new ApartmentChoice(row.serverId, row.name, row.address)).toList();
+        List<ApartmentChoice> choices = new ArrayList<>(apartments.size());
+        for (AppartementEntity row : apartments) {
+            choices.add(new ApartmentChoice(row.serverId, row.name, row.address));
+        }
         ArrayAdapter<ApartmentChoice> adapter = new ArrayAdapter<>(requireContext(),
                 android.R.layout.simple_spinner_dropdown_item, choices);
         apartmentPicker.setAdapter(adapter);
@@ -213,7 +216,7 @@ public final class AddLocationDialog extends DialogFragment {
     private record ApartmentChoice(int id, String name, String address) {
         @NonNull
         @Override public String toString() {
-            return address == null || address.isBlank() ? String.valueOf(name) : name + " · " + address;
+            return address == null || address.trim().isEmpty() ? String.valueOf(name) : name + " · " + address;
         }
     }
 }
