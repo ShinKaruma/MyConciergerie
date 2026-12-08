@@ -16,12 +16,15 @@ public class APIClient {
     private static Retrofit retrofit;
 
     public static APIInterface createApi(Context context) {
+        return createApi(context, true);
+    }
 
+    public static APIInterface createApi(Context context, boolean logTraffic) {
         SessionManager sessionManager = SessionManager.getInstance(context);
         TokenRefreshService tokenRefreshService = new TokenRefreshService(AuthApiClient.getInstance());
 
         HttpLoggingInterceptor logging = new HttpLoggingInterceptor();
-        logging.setLevel(HttpLoggingInterceptor.Level.BODY);
+        logging.setLevel(logTraffic ? HttpLoggingInterceptor.Level.BODY : HttpLoggingInterceptor.Level.NONE);
 
         AuthInterceptor interceptor = new AuthInterceptor(sessionManager, tokenRefreshService);
 
@@ -31,7 +34,6 @@ public class APIClient {
 
                     Request request = original.newBuilder()
                             .header("Accept", "application/json")
-                            .header("Content-Type", "application/json")
                             .method(original.method(), original.body())
                             .build();
 

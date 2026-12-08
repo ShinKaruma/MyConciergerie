@@ -7,6 +7,7 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
 import com.ShinKaruma.conciergerie.database.AppDatabase;
+import com.ShinKaruma.conciergerie.notifications.RentalReminders;
 import com.ShinKaruma.conciergerie.pojo.User;
 import java.util.Objects;
 
@@ -160,6 +161,7 @@ public class SessionManager {
         currentUserId = null;
         prefs.edit().clear().apply();
         activeSession.postValue(null);
+        RentalReminders.cancel(appContext);
         AppDatabase.closeInstance();
     }
 }

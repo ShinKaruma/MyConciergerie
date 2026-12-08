@@ -1,0 +1,50 @@
+package com.ShinKaruma.conciergerie.notifications;
+
+import com.ShinKaruma.conciergerie.pojo.PlanningDaySummary;
+
+import org.junit.Test;
+
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+public final class RentalReminderPlanTest {
+    @Test
+    public void sendsOnlyTheTwoRequestedCalendarDayReminders() {
+        LocalDate today = LocalDate.of(2026, 12, 8);
+        PlanningDaySummary.Event arrival = event(1, "ARRIVEE", "2026-12-09T09:00:00+01:00", 2);
+        List<RentalReminderPlan.Reminder> reminders = RentalReminderPlan.dueOn(today, Collections.singletonList(
+                new PlanningDaySummary("2026-12-09", Arrays.asList(
+                        arrival, arrival,
+                        event(1, "DEPART", "2026-12-13T10:00:00+01:00", 2),
+                        event(2, "ARRIVEE", "2026-12-10T09:00:00+01:00", 0),
+                        event(3, "DEPART", "2026-12-08T09:00:00+01:00", 1),
+                        event(4, "ARRIVEE", "2026-12-09T09:00:00+01:00", null)))));
+        assertEquals(2, reminders.size());
+        assertEquals(1, reminders.get(0).leadDays);
+        assertEquals(5, reminders.get(1).leadDays);
+        assertTrue(reminders.get(0).key.contains("ARRIVEE"));
+        assertTrue(reminders.get(1).key.contains("DEPART"));
+    }
+
+    @Test
+    public void usesParisCalendarDatesAcrossOffsetChanges() {
+        LocalDate today = LocalDate.of(2026, 3, 26);
+        PlanningDaySummary.Event event = event(1, "ARRIVEE", "2026-03-30T22:30:00Z", 0);
+        List<RentalReminderPlan.Reminder> reminders = RentalReminderPlan.dueOn(today, Collections.singletonList(
+                new PlanningDaySummary("2026-03-30", Collections.singletonList(event))));
+        assertEquals(1, reminders.size());
+        assertEquals(5, reminders.get(0).leadDays);
+        assertEquals(LocalDate.of(2026, 3, 31), reminders.get(0).date.toLocalDate());
+    }
+
+    private static PlanningDaySummary.Event event(int id, String type, String timestamp, Integer count) {
+        long millis = OffsetDateTime.parse(timestamp).toInstant().toEpochMilli();
+        return new PlanningDaySummary.Event(id, type, "Test apartment", null, "5 Test street", millis, count);
+    }
+}

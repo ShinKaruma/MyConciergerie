@@ -21,4 +21,13 @@ public class LocationEntity {
 
     @ColumnInfo(name = "end_date")
     public Date endDate;
+
+    public String tenantName;
+
+    @ColumnInfo(defaultValue = "0")
+    public int displayOrder;
+
+    public boolean isActiveAt(Date now) {
+        return startDate != null && endDate != null && !startDate.after(now) && !endDate.before(now);
+    }
 }

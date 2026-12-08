@@ -3,18 +3,9 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <item
-        android:id="@+id/action_appartment_add"
-        android:title="@string/add_appartement"
-        app:showAsAction="never" />
-
-    <item
-        android:id="@+id/action_rental_add"
-        android:title="@string/add_rental"
-        app:showAsAction="never" />
-
-    <item
         android:id="@+id/action_logout"
+        android:icon="@drawable/ic_home_logout"
         android:title="@string/logout"
-        app:showAsAction="never" />
+        app:showAsAction="always" />
 
 </menu>

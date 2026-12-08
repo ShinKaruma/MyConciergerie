@@ -26,6 +26,19 @@ public interface AppartementDao {
     @Query("SELECT * FROM appartements WHERE user_id = :userId ORDER BY id")
     List<AppartementEntity> findForUser(int userId);
 
+    @Transaction
+    @Query("SELECT * FROM appartements WHERE user_id = :userId AND server_id = :serverId")
+    LiveData<AppartementWithLocations> observeDetails(int userId, int serverId);
+
+    @Query("SELECT * FROM appartements WHERE user_id = :userId AND server_id = :serverId")
+    AppartementEntity findByServerId(int userId, int serverId);
+
+    @Insert
+    long insertDetails(AppartementEntity appartement);
+
+    @Query("DELETE FROM locations WHERE appartement_id = :appartementId")
+    void deleteLocations(int appartementId);
+
     @Upsert
     void upsertAll(List<AppartementEntity> appartements);
 
@@ -43,11 +56,13 @@ public interface AppartementDao {
             AppartementEntity existing = oldRows.remove(row.serverId);
             if (existing != null) {
                 row.id = existing.id;
+                row.detailsSynced = existing.detailsSynced;
             }
         }
 
         upsertAll(appartements);
         for (AppartementEntity removed : oldRows.values()) {
+            deleteLocations(removed.id);
             delete(removed);
         }
     }

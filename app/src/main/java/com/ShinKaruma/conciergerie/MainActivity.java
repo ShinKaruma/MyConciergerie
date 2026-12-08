@@ -1,35 +1,29 @@
 package com.ShinKaruma.conciergerie;
 
-import android.content.Intent;
+import android.Manifest;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
-import android.util.Log;
-import android.view.Menu;
-import android.view.MenuItem;
-import android.widget.Toast;
-import android.widget.Toolbar;
 
 import androidx.activity.EdgeToEdge;
-import androidx.annotation.NonNull;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
-import androidx.viewpager2.widget.ViewPager2;
 
-import com.ShinKaruma.conciergerie.adders.AddAppartmentActivity;
-import com.ShinKaruma.conciergerie.network.APIClient;
-import com.ShinKaruma.conciergerie.network.APIInterface;
 import com.ShinKaruma.conciergerie.network.SessionManager;
-import com.ShinKaruma.conciergerie.pojo.User;
-import com.google.android.material.appbar.MaterialToolbar;
-import com.google.android.material.tabs.TabLayout;
-import com.google.android.material.tabs.TabLayoutMediator;
-
-import retrofit2.Call;
-import retrofit2.Callback;
-import retrofit2.Response;
+import com.ShinKaruma.conciergerie.notifications.RentalReminders;
 
 public class MainActivity extends AppCompatActivity {
+    private final ActivityResultLauncher<String> notificationPermission = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), granted -> {
+                if (granted) {
+                    RentalReminders.ensureScheduled(this);
+                }
+            });
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -48,8 +42,26 @@ public class MainActivity extends AppCompatActivity {
                     .replace(R.id.mainContainer, new HomeFragment())
                     .commit();
         }
-
     }
 
+    @Override
+    protected void onStart() {
+        super.onStart();
+        requestNotificationPermission();
+        RentalReminders.ensureScheduled(this);
+    }
 
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                || !SessionManager.getInstance(this).hasValidAccessToken()) {
+            return;
+        }
+
+        SharedPreferences preferences = getSharedPreferences("notification_permissions", MODE_PRIVATE);
+        if (!preferences.getBoolean("asked_for_reminders", false)) {
+            preferences.edit().putBoolean("asked_for_reminders", true).apply();
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS);
+        }
+    }
 }

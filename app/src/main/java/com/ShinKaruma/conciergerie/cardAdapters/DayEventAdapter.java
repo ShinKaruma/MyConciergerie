@@ -13,14 +13,17 @@ import com.ShinKaruma.conciergerie.pojo.CalendarEvent;
 import com.google.android.material.card.MaterialCardView;
 
 import java.util.List;
+import java.util.function.IntConsumer;
 
 public class DayEventAdapter
         extends RecyclerView.Adapter<DayEventAdapter.ViewHolder> {
 
     private final List<CalendarEvent> events;
+    private final IntConsumer openLocation;
 
-    public DayEventAdapter(List<CalendarEvent> events) {
+    public DayEventAdapter(List<CalendarEvent> events, IntConsumer openLocation) {
         this.events = events;
+        this.openLocation = openLocation;
     }
 
     @NonNull
@@ -50,6 +53,8 @@ public class DayEventAdapter
         // Couleur propriétaire en bordure
         holder.card.setStrokeColor(event.getDisplayColor());
         holder.card.setStrokeWidth(4);
+        holder.card.setOnClickListener(event.id > 0 ? v -> openLocation.accept(event.id) : null);
+        holder.card.setClickable(event.id > 0);
     }
 
     @Override

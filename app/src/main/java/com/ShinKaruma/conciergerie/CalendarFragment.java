@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.ShinKaruma.conciergerie.cardAdapters.DayEventAdapter;
+import com.ShinKaruma.conciergerie.details.LocationDetailFragment;
 import com.ShinKaruma.conciergerie.network.APIClient;
 import com.ShinKaruma.conciergerie.network.SessionManager;
 import com.ShinKaruma.conciergerie.pojo.CalendarEvent;
@@ -66,7 +67,7 @@ public class CalendarFragment extends Fragment {
         TextView status = view.findViewById(R.id.calendarStatus);
         RecyclerView recycler = view.findViewById(R.id.recyclerDayEvents);
         recycler.setLayoutManager(new LinearLayoutManager(requireContext()));
-        dayEventAdapter = new DayEventAdapter(selectedDayEvents);
+        dayEventAdapter = new DayEventAdapter(selectedDayEvents, id -> LocationDetailFragment.open(this, id));
         recycler.setAdapter(dayEventAdapter);
 
         view.setOnTouchListener((v, event) -> {

@@ -2,8 +2,13 @@ package com.ShinKaruma.conciergerie.network;
 
 
 import com.ShinKaruma.conciergerie.adders.AppartementCreateDTO;
+import com.ShinKaruma.conciergerie.adders.LocationServiceRequest;
 import com.ShinKaruma.conciergerie.pojo.Appartement;
 import com.ShinKaruma.conciergerie.pojo.CalendarEvent;
+import com.ShinKaruma.conciergerie.pojo.CatalogService;
+import com.ShinKaruma.conciergerie.pojo.LocationServiceSummary;
+import com.ShinKaruma.conciergerie.pojo.LocationDetail;
+import com.ShinKaruma.conciergerie.adders.LocationDates;
 import com.ShinKaruma.conciergerie.pojo.Concierge;
 import com.ShinKaruma.conciergerie.pojo.PlanningDay;
 import com.ShinKaruma.conciergerie.pojo.Proprietaire;
@@ -11,8 +16,13 @@ import com.ShinKaruma.conciergerie.pojo.User;
 
 import java.util.List;
 
+import okhttp3.RequestBody;
+
 import retrofit2.Call;
 import retrofit2.http.Body;
+import retrofit2.http.DELETE;
+import retrofit2.http.Headers;
+import retrofit2.http.PATCH;
 import retrofit2.http.GET;
 import retrofit2.http.POST;
 import retrofit2.http.Path;
@@ -55,6 +65,38 @@ public interface APIInterface {
     Call<Appartement> getAppartementById(
             @Path("idAppartement") int idAppartement
     );
+
+    @Headers("Content-Type: application/merge-patch+json")
+    @PATCH("appartements/{id}")
+    Call<Appartement> updateAppartement(@Path("id") int id, @Body AppartementCreateDTO data);
+
+    @DELETE("appartements/{id}")
+    Call<Void> deleteAppartement(@Path("id") int id);
+
+    @GET("services")
+    Call<List<CatalogService>> getServices(@Query("page") int page);
+
+    @GET("services/{id}")
+    Call<CatalogService> getCatalogService(@Path("id") int id);
+
+    @POST("services")
+    Call<CatalogService> createCatalogService(@Body RequestBody body);
+
+    @PATCH("services/{id}")
+    Call<CatalogService> updateCatalogService(@Path("id") int id, @Body RequestBody body);
+
+    @POST("location_services")
+    Call<LocationServiceSummary> addLocationService(@Body LocationServiceRequest request);
+
+    @GET("locations/{id}")
+    Call<LocationDetail> getLocation(@Path("id") int id);
+
+    @Headers("Content-Type: application/merge-patch+json")
+    @PATCH("locations/{id}")
+    Call<LocationDetail> updateLocation(@Path("id") int id, @Body LocationDates dates);
+
+    @DELETE("locations/{id}")
+    Call<Void> deleteLocation(@Path("id") int id);
 
     @GET("planning")
     Call<List<PlanningDay>> getPlanning();

@@ -26,4 +26,7 @@ public class AppartementEntity {
 
     @ColumnInfo(defaultValue = "0")
     public boolean occupied;
+
+    @ColumnInfo(defaultValue = "0")
+    public boolean detailsSynced;
 }

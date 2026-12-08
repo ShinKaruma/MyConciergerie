@@ -1,12 +1,10 @@
 package com.ShinKaruma.conciergerie.adders;
 
 import android.os.Bundle;
-import android.util.Log;
-import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.Spinner;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
@@ -20,127 +18,209 @@ import com.ShinKaruma.conciergerie.R;
 import com.ShinKaruma.conciergerie.network.APIClient;
 import com.ShinKaruma.conciergerie.network.APIInterface;
 import com.ShinKaruma.conciergerie.network.SessionManager;
+import com.ShinKaruma.conciergerie.pojo.Appartement;
 import com.ShinKaruma.conciergerie.pojo.Proprietaire;
 import com.ShinKaruma.conciergerie.pojo.User;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import retrofit2.Call;
 import retrofit2.Callback;
 import retrofit2.Response;
 
 public class AddAppartmentActivity extends AppCompatActivity {
+    public static final String EXTRA_APPARTEMENT_ID = "appartement_id";
+    private static final String STATE_OWNER = "owner_id";
+    private APIInterface api;
+    private SessionManager session;
+    private long generation;
+    private int apartmentId;
+    private int kits;
+    private Spinner owners;
+    private Button submit;
+    private Call<?> load;
+    private Call<?> save;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_add_appartment);
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
-            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return insets;
         });
         Toolbar toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
-
-        // Bouton retour
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         }
 
+        session = SessionManager.getInstance(this);
+        generation = session.getSessionGeneration();
+        api = APIClient.createApi(this);
+        owners = findViewById(R.id.proprietaireSpinner);
+        submit = findViewById(R.id.btnAppartmentAdd);
+        submit.setEnabled(false);
+        submit.setOnClickListener(view -> submit());
 
-        SessionManager session = SessionManager.getInstance(this);
-        User currentUser = session.getCurrentUser();
-
-
-        Spinner proprietaireSpinner = findViewById(R.id.proprietaireSpinner);
-
-        APIInterface api = APIClient.createApi(getApplicationContext());
-        Log.d("AddAppartmentActivity", "currentUser: " + currentUser.getType());
-
-        if("PROPRIETAIRE".equals(currentUser.getType())){
-
-            api.getProprietairesByUserId(currentUser.getId()).enqueue(
-                    new Callback<List<Proprietaire>>(){
-
-                        @Override
-                        public void onResponse(Call<List<Proprietaire>> call, Response<List<Proprietaire>> response) {
-                            if (response.isSuccessful()) {
-                                Log.e("AddAppartmentActivity", "Response: " + response.toString());
-
-
-                                List<Proprietaire> proprietaireList = response.body();
-
-                                Log.e("AddAppartmentActivity", "proprietaireList: " + proprietaireList);
-
-
-                                ArrayAdapter<Proprietaire> adapterv2 =
-                                        new ArrayAdapter<>(
-                                                AddAppartmentActivity.this,
-                                                android.R.layout.simple_spinner_item,
-                                                proprietaireList
-                                        );
-
-                                proprietaireSpinner.setAdapter(adapterv2);
-                                proprietaireSpinner.setSelection(0);
-                                proprietaireSpinner.setEnabled(false);
-                            }
-
-                        }
-                        @Override
-                        public void onFailure(Call<List<Proprietaire>> call, Throwable t) {
-                            Toast.makeText(AddAppartmentActivity.this, getString(R.string.error_api_access), Toast.LENGTH_SHORT).show();
-                        }
-                    }
-            );
-
+        apartmentId = getIntent().getIntExtra(EXTRA_APPARTEMENT_ID, 0);
+        int selectedOwner = savedInstanceState == null ? 0 : savedInstanceState.getInt(STATE_OWNER);
+        if (apartmentId <= 0) {
+            loadOwners(null, selectedOwner);
+            return;
         }
-        else{
-            api.getProprietaires().enqueue(
-                    new Callback<List<Proprietaire>>() {
-                        @Override
-                        public void onResponse(Call<List<Proprietaire>> call, Response<List<Proprietaire>> response) {
-                            if (response.isSuccessful()) {
-                                List<Proprietaire> proprietaires = response.body();
+        setTitle(R.string.edit_apartment_title);
+        toolbar.setTitle(R.string.edit_apartment_title);
+        submit.setText(R.string.detail_save);
+        Call<Appartement> request = api.getAppartementById(apartmentId);
+        load = request;
+        request.enqueue(result(response -> {
+            Appartement apartment = response.body();
+            if (!response.isSuccessful() || apartment == null) {
+                showError();
+                return;
+            }
+            kits = apartment.getNbKitsDispo();
+            if (savedInstanceState == null) {
+                field(R.id.txtAppartmentName).setText(apartment.getNom());
+                field(R.id.txtAddress).setText(apartment.getLieu());
+                field(R.id.txtAppartmentNumber).setText(apartment.getNumero());
+                field(R.id.txtKeyCode).setText(apartment.getCodeCle());
+                field(R.id.txtDoorCode).setText(apartment.getCodePorte());
+            }
+            loadOwners(apartment.getProprietaire(), selectedOwner);
+        }));
+    }
 
-                                ArrayAdapter<Proprietaire> adapter =
-                                        new ArrayAdapter<>(
-                                                AddAppartmentActivity.this,
-                                                android.R.layout.simple_spinner_item,
-                                                proprietaires
-                                        );
+    private void loadOwners(Proprietaire originalOwner, int selectedOwner) {
+        Call<List<Proprietaire>> request = api.getProprietaires();
+        load = request;
+        request.enqueue(result(response -> {
+            if (!response.isSuccessful() || response.body() == null) {
+                showError();
+                return;
+            }
+            List<Proprietaire> choices = new ArrayList<>(response.body());
+            int preferred = selectedOwner;
+            if (originalOwner != null) {
+                if (preferred == 0) {
+                    preferred = originalOwner.getProprietaireId();
+                }
+                if (findOwner(choices, originalOwner.getProprietaireId()) < 0) {
+                    choices.add(originalOwner);
+                }
+            }
+            ArrayAdapter<Proprietaire> adapter = new ArrayAdapter<>(
+                    this, android.R.layout.simple_spinner_item, choices);
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            owners.setAdapter(adapter);
+            int position = findOwner(choices, preferred);
+            if (position >= 0) {
+                owners.setSelection(position);
+            }
+            User current = session.getCurrentUser();
+            owners.setEnabled(current == null || !"PROPRIETAIRE".equals(current.getType()));
+            submit.setEnabled(!choices.isEmpty());
+        }));
+    }
 
-                                adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-                                proprietaireSpinner.setAdapter(adapter);
+    private static int findOwner(List<Proprietaire> choices, int id) {
+        for (int i = 0; i < choices.size(); i++) {
+            if (choices.get(i).getProprietaireId() == id) {
+                return i;
+            }
+        }
+        return -1;
+    }
 
-
-
-                            }
-                        }
-
-                        @Override
-                        public void onFailure(Call<List<Proprietaire>> call, Throwable t) {
-                            Toast.makeText(AddAppartmentActivity.this, getString(R.string.error_api_access), Toast.LENGTH_SHORT).show();
-                        }
-                    }
-            );
+    private void submit() {
+        EditText name = field(R.id.txtAppartmentName);
+        EditText address = field(R.id.txtAddress);
+        EditText number = field(R.id.txtAppartmentNumber);
+        boolean valid = required(name) & required(address) & required(number);
+        Proprietaire owner = (Proprietaire) owners.getSelectedItem();
+        if (!valid || owner == null) {
+            return;
         }
 
-        Button btnAppartmentAdd = findViewById(R.id.btnAppartmentAdd);
+        AppartementCreateDTO dto = new AppartementCreateDTO(owner, value(name), value(address),
+                value(number), value(field(R.id.txtKeyCode)), value(field(R.id.txtDoorCode)), kits);
+        submit.setEnabled(false);
+        if (apartmentId > 0) {
+            send(api.updateAppartement(apartmentId, dto));
+        } else {
+            send(api.createAppartement(dto));
+        }
+    }
 
+    private <T> void send(Call<T> request) {
+        save = request;
+        request.enqueue(result(response -> {
+            if (response.isSuccessful()) {
+                setResult(RESULT_OK);
+                finish();
+            } else {
+                showError();
+            }
+        }));
+    }
 
-        btnAppartmentAdd.setOnClickListener(new View.OnClickListener() {
+    private <T> Callback<T> result(Consumer<Response<T>> success) {
+        return new Callback<T>() {
             @Override
-            public void onClick(View v) {
-                Toast.makeText(AddAppartmentActivity.this, "Ajouter appartement", Toast.LENGTH_SHORT).show();
-                addAppartment();
+            public void onResponse(Call<T> call, Response<T> response) {
+                if (isCurrent(call)) {
+                    success.accept(response);
+                }
             }
 
-        });
+            @Override
+            public void onFailure(Call<T> call, Throwable error) {
+                if (isCurrent(call)) {
+                    showError();
+                }
+            }
+        };
+    }
 
+    private boolean isCurrent(Call<?> call) {
+        return !call.isCanceled() && !isFinishing() && !isDestroyed() && session.isGenerationCurrent(generation);
+    }
 
+    private void showError() {
+        if (save != null) {
+            submit.setEnabled(true);
+        }
+        Toast.makeText(this, R.string.error_api_access, Toast.LENGTH_LONG).show();
+    }
 
+    private EditText field(int id) {
+        return findViewById(id);
+    }
+
+    private boolean required(EditText field) {
+        if (value(field).isEmpty()) {
+            field.setError(getString(R.string.error_empty_fields));
+            return false;
+        }
+        return true;
+    }
+
+    private static String value(EditText field) {
+        return field.getText().toString().trim();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        Proprietaire owner = (Proprietaire) owners.getSelectedItem();
+        if (owner != null) {
+            state.putInt(STATE_OWNER, owner.getProprietaireId());
+        }
+        super.onSaveInstanceState(state);
     }
 
     @Override
@@ -149,80 +229,11 @@ public class AddAppartmentActivity extends AppCompatActivity {
         return true;
     }
 
-
-    public void addAppartment(){
-        TextView txtAppartmentName = findViewById(R.id.txtAppartmentName);
-        TextView txtAddress = findViewById(R.id.txtAddress);
-        TextView txtAppartmentNumber = findViewById(R.id.txtAppartmentNumber);
-        TextView txtKeyCode = findViewById(R.id.txtKeyCode);
-        TextView txtDoorCode = findViewById(R.id.txtDoorCode);
-
-        Log.d("AddAppartmentActivity", "On rentre bien dans l'ajout");
-
-
-        String appartmentName = txtAppartmentName.getText().toString();
-        String address = txtAddress.getText().toString();
-        String appartmentNumber = txtAppartmentNumber.getText().toString();
-        String keyCode = txtKeyCode.getText().isEmpty()? null : txtKeyCode.getText().toString();
-        String doorCode = txtDoorCode.getText().isEmpty()? null : txtDoorCode.getText().toString();
-
-        Spinner proprietaireSpinner = findViewById(R.id.proprietaireSpinner);
-        Proprietaire proprietaire = (Proprietaire) proprietaireSpinner.getSelectedItem();
-
-        if (appartmentName.isEmpty() || address.isEmpty() || appartmentNumber.isEmpty()) {
-            txtAppartmentNumber.setError(getString(R.string.error_empty_fields));
-            txtAddress.setError(getString(R.string.error_empty_fields));
-            txtAppartmentName.setError(getString(R.string.error_empty_fields));
-            return;
+    @Override
+    protected void onDestroy() {
+        if (load != null) {
+            load.cancel();
         }
-
-        AppartementCreateDTO appart = new AppartementCreateDTO(
-                proprietaire,
-                appartmentName,
-                address,
-                appartmentNumber,
-                keyCode,
-                doorCode,
-                0
-                );
-
-        APIInterface api = APIClient.createApi(getApplicationContext());
-
-        api.createAppartement(appart).enqueue(
-                new Callback<Void>() {
-                    @Override
-                    public void onResponse(Call<Void> call, Response<Void> response) {
-                        Log.e("AddAppartmentActivity", "Response: " + response.toString());
-                        Log.e("AddAppartmentActivity", "Response body: " + response.body());
-
-                        if (response.isSuccessful()) {
-                            Toast.makeText(AddAppartmentActivity.this, getString(R.string.add_success), Toast.LENGTH_SHORT).show();
-                            finish();
-                        }
-
-
-                    }
-
-
-                    @Override
-                    public void onFailure(Call<Void> call, Throwable t) {
-                        Toast.makeText(AddAppartmentActivity.this, getString(R.string.error_api_access), Toast.LENGTH_SHORT).show();
-                    }
-                }
-        );
-
-
-
-
-
-
-
-
-
-
-
-
+        super.onDestroy();
     }
-
-
 }

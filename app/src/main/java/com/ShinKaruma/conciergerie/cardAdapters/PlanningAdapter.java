@@ -15,10 +15,16 @@ import com.ShinKaruma.conciergerie.pojo.PlanningDaySummary;
 import java.util.Collections;
 
 import java.util.List;
+import java.util.function.IntConsumer;
 
 public class PlanningAdapter extends RecyclerView.Adapter<PlanningAdapter.DayViewHolder> {
 
     private List<PlanningDaySummary> days = Collections.emptyList();
+    private final IntConsumer openLocation;
+
+    public PlanningAdapter(IntConsumer openLocation) {
+        this.openLocation = openLocation;
+    }
 
     public void setDays(List<PlanningDaySummary> days) {
         this.days = days;
@@ -63,6 +69,9 @@ public class PlanningAdapter extends RecyclerView.Adapter<PlanningAdapter.DayVie
                 tvLocataire.setText(event.tenantName);
             }
 
+            if (event.locationId > 0) {
+                eventView.setOnClickListener(v -> openLocation.accept(event.locationId));
+            }
             holder.containerEvents.addView(eventView);
         }
     }

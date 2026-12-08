@@ -10,6 +10,9 @@ public interface ScheduleSnapshotDao {
     @Query("SELECT * FROM schedule_snapshots WHERE kind = :kind")
     LiveData<ScheduleSnapshot> observe(String kind);
 
+    @Query("SELECT * FROM schedule_snapshots WHERE kind = :kind")
+    ScheduleSnapshot find(String kind);
+
     @Upsert
     void save(ScheduleSnapshot snapshot);
 }

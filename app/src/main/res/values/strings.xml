@@ -93,4 +93,64 @@
     <string name="planning" translatable="false">Planning</string>
     <string name="schedule_not_synced">No data synced yet</string>
     <string name="planning_empty">No upcoming arrivals or departures</string>
+    <string name="detail_edit">Edit</string>
+    <string name="detail_delete">Delete</string>
+    <string name="detail_save">Save</string>
+    <string name="apartment_detail_title">Apartment #%1$d</string>
+    <string name="edit_apartment_title">Edit apartment</string>
+    <string name="delete_apartment_title">Delete this apartment?</string>
+    <string name="delete_apartment_confirm">The apartment will be permanently deleted.</string>
+    <string name="delete_apartment_conflict">This apartment still has rentals and cannot be deleted.</string>
+    <string name="location_detail_title">Rental #%1$d</string>
+    <string name="edit_location_title">Edit rental</string>
+    <string name="delete_location_title">Delete this rental?</string>
+    <string name="delete_location_confirm">The rental and its associated services will be permanently deleted.</string>
+    <string name="location_arrival_date">Arrival %1$s</string>
+    <string name="location_departure_date">Departure %1$s</string>
+    <string name="location_invalid_dates">The departure must be at or after the arrival.</string>
+    <string name="location_services">Scheduled services</string>
+    <string name="location_no_services">No services assigned.</string>
+    <string name="location_service_quantity">Quantity %1$d · %2$s</string>
+    <string name="location_service_done">Completed</string>
+    <string name="location_service_canceled">Canceled</string>
+    <string name="location_service_planned">Scheduled</string>
+    <string name="location_add_service">Add a service</string>
+    <string name="location_service_select">Concierge service</string>
+    <string name="location_service_quantity_label">Quantity</string>
+    <string name="location_catalog_loading">Loading the service catalog…</string>
+    <string name="location_catalog_empty">There are no active services in the catalog.</string>
+    <string name="location_catalog_error">The service catalog could not be loaded.</string>
+    <string name="location_service_adding">Adding the service…</string>
+    <string name="location_invalid_service_quantity">Enter a positive quantity.</string>
+    <string name="manage_services">Manage services</string>
+    <string name="catalog_add">Add a service</string>
+    <string name="catalog_service_name">Service name</string>
+    <string name="catalog_service_description">Description</string>
+    <string name="catalog_service_rate">Pricing type</string>
+    <string name="catalog_service_price">Price (€)</string>
+    <string name="catalog_service_duration">Estimated duration (minutes)</string>
+    <string name="catalog_invalid_name">Enter a service name of up to 255 characters.</string>
+    <string name="catalog_invalid_price">Enter a positive amount or zero, with up to two decimals.</string>
+    <string name="catalog_invalid_duration">Enter a duration greater than zero.</string>
+    <string name="catalog_delete_title">Remove this service?</string>
+    <string name="catalog_delete_confirm">It will disappear from the catalog. Services already assigned to rentals will be kept.</string>
+    <string-array name="catalog_rate_types">
+        <item>Free</item>
+        <item>Per unit</item>
+        <item>Hourly</item>
+        <item>Custom</item>
+    </string-array>
+    <string name="home_actions_open">Open actions</string>
+    <string name="home_actions_close">Close actions</string>
+    <string name="reminder_channel_name">Arrivals and departures</string>
+    <string name="reminder_channel_description">Reminders 5 days and 1 day before a rental arrival or departure.</string>
+    <string name="reminder_arrival_title">Arrival · D−%1$d</string>
+    <string name="reminder_departure_title">Departure · D−%1$d</string>
+    <string name="reminder_no_address">Address unavailable</string>
+    <string name="reminder_tenant">Guest %1$s</string>
+    <string name="reminder_no_services">No scheduled services</string>
+    <plurals name="reminder_services">
+        <item quantity="one">%d scheduled service</item>
+        <item quantity="other">%d scheduled services</item>
+    </plurals>
 </resources>

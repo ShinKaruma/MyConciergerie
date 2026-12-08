@@ -2,21 +2,27 @@ package com.ShinKaruma.conciergerie;
 
 import android.content.Intent;
 import android.os.Bundle;
-import android.view.*;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatActivity;
+import androidx.activity.OnBackPressedCallback;
+import androidx.core.view.ViewCompat;
 import androidx.fragment.app.Fragment;
 import androidx.viewpager2.widget.ViewPager2;
 
 import com.ShinKaruma.conciergerie.adders.AddAppartmentActivity;
+import com.ShinKaruma.conciergerie.services.ServiceCatalogFragment;
 import com.ShinKaruma.conciergerie.network.APIClient;
 import com.ShinKaruma.conciergerie.network.APIInterface;
 import com.ShinKaruma.conciergerie.network.SessionManager;
+import com.ShinKaruma.conciergerie.notifications.RentalReminders;
 import com.ShinKaruma.conciergerie.pojo.User;
 import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.tabs.TabLayout;
 import com.google.android.material.tabs.TabLayoutMediator;
 
@@ -42,10 +48,12 @@ public class HomeFragment extends Fragment {
                               @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
-        setHasOptionsMenu(true);
-
         toolbar = view.findViewById(R.id.homeToolbar);
-        ((AppCompatActivity) requireActivity()).setSupportActionBar(toolbar);
+        toolbar.inflateMenu(R.menu.toolbar_menu);
+        toolbar.getMenu().findItem(R.id.action_logout).setOnMenuItemClickListener(item -> {
+            logout();
+            return true;
+        });
 
         ViewPager2 viewPager = view.findViewById(R.id.homeViewPager);
         TabLayout tabLayout = view.findViewById(R.id.homeTabLayout);
@@ -69,6 +77,7 @@ public class HomeFragment extends Fragment {
                     }
                 }).attach();
 
+        setupHomeActions(view);
         loadUserInfo();
     }
 
@@ -84,6 +93,7 @@ public class HomeFragment extends Fragment {
                         || !response.isSuccessful() || response.body() == null) return;
                 User user = response.body();
                 if (!session.setCurrentUser(generation, user)) return;
+                RentalReminders.ensureScheduled(requireContext());
                 if (user.getConciergerie() != null && user.getType() != null) {
                     toolbar.setTitle(user.getConciergerie().getNom()
                             + " | " + user.getType().toLowerCase(java.util.Locale.ROOT));
@@ -100,34 +110,50 @@ public class HomeFragment extends Fragment {
         });
     }
 
-    // ----- MENU -----
+    private void setupHomeActions(View root) {
+        View page = root.findViewById(R.id.homeViewPager);
+        View appBar = root.findViewById(R.id.appBarLayout);
+        View scrim = root.findViewById(R.id.homeActionsScrim);
+        View actions = root.findViewById(R.id.homeActions);
+        View firstAction = root.findViewById(R.id.homeActionAddApartment);
+        FloatingActionButton toggle = root.findViewById(R.id.homeActionsToggle);
+        OnBackPressedCallback back = new OnBackPressedCallback(false) {
+            @Override
+            public void handleOnBackPressed() {
+                toggle.performClick();
+            }
+        };
+        requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), back);
 
-    @Override
-    public void onCreateOptionsMenu(@NonNull Menu menu,
-                                    @NonNull MenuInflater inflater) {
-        inflater.inflate(R.menu.toolbar_menu, menu);
-        super.onCreateOptionsMenu(menu, inflater);
+        toggle.setOnClickListener(v -> {
+            boolean open = actions.getVisibility() != View.VISIBLE;
+            actions.setVisibility(open ? View.VISIBLE : View.GONE);
+            scrim.setVisibility(open ? View.VISIBLE : View.GONE);
+            toggle.setImageResource(open ? R.drawable.ic_home_actions_close : R.drawable.ic_home_actions_open);
+            toggle.setContentDescription(getString(open ? R.string.home_actions_close : R.string.home_actions_open));
+            back.setEnabled(open);
+            int access = open ? ViewCompat.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    : ViewCompat.IMPORTANT_FOR_ACCESSIBILITY_AUTO;
+            ViewCompat.setImportantForAccessibility(page, access);
+            ViewCompat.setImportantForAccessibility(appBar, access);
+            if (open) {
+                firstAction.requestFocus();
+            } else {
+                toggle.requestFocus();
+            }
+        });
+        scrim.setOnClickListener(v -> toggle.performClick());
+        bindHomeAction(firstAction, toggle, this::openAddAppartement);
+        bindHomeAction(root.findViewById(R.id.homeActionAddRental), toggle, this::openAddRental);
+        bindHomeAction(root.findViewById(R.id.homeActionManageServices), toggle,
+                () -> ServiceCatalogFragment.open(this));
     }
 
-    @Override
-    public boolean onOptionsItemSelected(@NonNull MenuItem item) {
-
-        int id = item.getItemId();
-
-        if (id == R.id.action_appartment_add) {
-            openAddAppartement();
-            return true;
-
-        } else if (id == R.id.action_rental_add) {
-            openAddRental();
-            return true;
-
-        } else if (id == R.id.action_logout) {
-            logout();
-            return true;
-        }
-
-        return super.onOptionsItemSelected(item);
+    private void bindHomeAction(View button, FloatingActionButton toggle, Runnable open) {
+        button.setOnClickListener(v -> {
+            toggle.performClick();
+            open.run();
+        });
     }
 
     private void logout() {

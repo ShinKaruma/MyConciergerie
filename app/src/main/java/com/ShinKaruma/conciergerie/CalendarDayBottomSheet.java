@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.ShinKaruma.conciergerie.cardAdapters.DayEventAdapter;
+import com.ShinKaruma.conciergerie.details.LocationDetailFragment;
 import com.ShinKaruma.conciergerie.pojo.CalendarEvent;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 
@@ -70,7 +71,10 @@ public class CalendarDayBottomSheet
                         getArguments().getSerializable(ARG_EVENTS);
 
         recycler.setAdapter(
-                new DayEventAdapter(events)
+                new DayEventAdapter(events, id -> {
+                    LocationDetailFragment.open(this, id);
+                    dismiss();
+                })
         );
     }
 }

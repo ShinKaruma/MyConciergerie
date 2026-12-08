@@ -13,6 +13,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.ShinKaruma.conciergerie.cardAdapters.PlanningAdapter;
+import com.ShinKaruma.conciergerie.details.LocationDetailFragment;
 import com.ShinKaruma.conciergerie.network.APIClient;
 import com.ShinKaruma.conciergerie.network.SessionManager;
 import com.ShinKaruma.conciergerie.pojo.PlanningDaySummary;
@@ -40,7 +41,7 @@ public class LocationFragment extends Fragment {
         RecyclerView recycler = view.findViewById(R.id.recyclerPlanning);
         TextView status = view.findViewById(R.id.planningStatus);
         recycler.setLayoutManager(new LinearLayoutManager(requireContext()));
-        PlanningAdapter adapter = new PlanningAdapter();
+        PlanningAdapter adapter = new PlanningAdapter(id -> LocationDetailFragment.open(this, id));
         recycler.setAdapter(adapter);
 
         SessionManager session = SessionManager.getInstance(requireContext());
