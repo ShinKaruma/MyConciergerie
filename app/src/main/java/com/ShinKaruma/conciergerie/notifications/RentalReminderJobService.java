@@ -64,7 +64,7 @@ public final class RentalReminderJobService extends JobService {
             return true;
         }
 
-        APIInterface api = APIClient.createApi(getApplicationContext(), false);
+        APIInterface api = APIClient.createApi(getApplicationContext());
         ScheduleRepository repository = new ScheduleRepository(check.session, check.generation, api);
         Call<List<PlanningDay>> call = api.getPlanning();
         check.call = call;
@@ -74,6 +74,7 @@ public final class RentalReminderJobService extends JobService {
         }
         call.timeout().timeout(12, TimeUnit.SECONDS);
 
+        long revision = check.session.getWriteRevision();
         List<PlanningDaySummary> planning = null;
         try {
             Response<List<PlanningDay>> response = call.execute();
@@ -81,7 +82,7 @@ public final class RentalReminderJobService extends JobService {
                 return true;
             }
             if (response.isSuccessful() && response.body() != null) {
-                planning = repository.savePlanningForReminders(response.body());
+                planning = repository.savePlanningForReminders(response.body(), revision);
             }
         } catch (IOException | RuntimeException error) {
             // Existing Room data remains available when synchronization fails.
@@ -94,7 +95,8 @@ public final class RentalReminderJobService extends JobService {
         }
 
         synchronized (check.session) {
-            if (!check.stopped && check.session.isSessionActive(check.generation)) {
+            if (!check.stopped && check.session.isSessionActive(check.generation)
+                    && !check.session.requiresOnlineVerification()) {
                 ZonedDateTime deliveryTime = ZonedDateTime.now(RentalReminderPlan.ZONE);
                 if (!deliveryTime.toLocalTime().isBefore(RentalReminderPlan.DELIVERY_TIME)) {
                     LocalDate today = deliveryTime.toLocalDate();

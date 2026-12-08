@@ -22,6 +22,7 @@ import com.ShinKaruma.conciergerie.network.APIClient;
 import com.ShinKaruma.conciergerie.network.APIInterface;
 import com.ShinKaruma.conciergerie.network.SessionManager;
 import com.ShinKaruma.conciergerie.pojo.CatalogService;
+import com.ShinKaruma.conciergerie.repository.BusinessSyncRepository;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.gson.JsonNull;
@@ -123,28 +124,46 @@ public final class ServiceEditorFragment extends Fragment {
         }
 
         setEditing(false);
+        if (session.isSessionActive(generation)) {
+            new BusinessSyncRepository(session, generation, api).observeCatalog()
+                    .observe(getViewLifecycleOwner(), services -> {
+                        if (editing || write != null || services == null || !session.isSessionActive(generation)) return;
+                        for (CatalogService service : services) {
+                            if (service.getId() == serviceId) {
+                                renderService(service);
+                                return;
+                            }
+                        }
+                    });
+        }
         read = api.getCatalogService(serviceId);
         read.enqueue(result(view, response -> {
             CatalogService service = response.body();
             if (service == null || !response.isSuccessful()) {
-                showError(R.string.location_catalog_error);
+                if (!ready) showError(R.string.location_catalog_error);
                 return;
             }
-            toolbar.setTitle(service.toString());
-            name.setText(service.toString());
-            description.setText(service.getDescription());
-            price.setText(service.getTarif() == null ? "" : BigDecimal.valueOf(service.getTarif(), 2).toPlainString());
-            duration.setText(service.getDureeEstimee() == null ? "" : service.getDureeEstimee().toString());
-            for (int i = 0; i < RATE_TYPES.length; i++) {
-                if (RATE_TYPES[i].equals(service.getTypeTarification())) {
-                    rate.setSelection(i);
-                    break;
-                }
+            if (!editing) renderService(service);
+        }, () -> {
+            if (!ready) showError(R.string.location_catalog_error);
+        }));
+    }
+
+    private void renderService(CatalogService service) {
+        toolbar.setTitle(service.toString());
+        name.setText(service.toString());
+        description.setText(service.getDescription());
+        price.setText(service.getTarif() == null ? "" : BigDecimal.valueOf(service.getTarif(), 2).toPlainString());
+        duration.setText(service.getDureeEstimee() == null ? "" : service.getDureeEstimee().toString());
+        for (int i = 0; i < RATE_TYPES.length; i++) {
+            if (RATE_TYPES[i].equals(service.getTypeTarification())) {
+                rate.setSelection(i);
+                break;
             }
-            ready = true;
-            status.setVisibility(View.GONE);
-            setEditing(false);
-        }, () -> showError(R.string.location_catalog_error)));
+        }
+        ready = true;
+        status.setVisibility(View.GONE);
+        setEditing(false);
     }
 
     private void setEditing(boolean editing) {

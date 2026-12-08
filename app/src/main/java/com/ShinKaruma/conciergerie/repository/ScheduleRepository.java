@@ -21,6 +21,7 @@ import com.google.gson.reflect.TypeToken;
 
 import java.lang.reflect.Type;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -59,12 +60,11 @@ public final class ScheduleRepository {
         return snapshot == null ? null : gson.fromJson(snapshot.payload, PLANNING_TYPE);
     }
 
-    public List<PlanningDaySummary> savePlanningForReminders(List<PlanningDay> planning) {
+    public List<PlanningDaySummary> savePlanningForReminders(List<PlanningDay> planning, long revision) {
         List<PlanningDaySummary> summaries = summarizePlanning(planning);
         synchronized (session) {
-            if (session.isSessionActive(generation)) {
-                database.scheduleSnapshotDao().save(new ScheduleSnapshot(PLANNING, gson.toJson(summaries)));
-            }
+            if (!session.isSessionActive(generation) || revision != session.getWriteRevision()) return null;
+            database.scheduleSnapshotDao().save(new ScheduleSnapshot(PLANNING, gson.toJson(summaries)));
         }
         return summaries;
     }
@@ -78,8 +78,18 @@ public final class ScheduleRepository {
     }
 
     public Call<?> refreshCalendar(LocalDate today) {
-        return refresh(CALENDAR, api.getCalendar(today.toString(), today.plusMonths(3).toString()),
-                ScheduleRepository::validateCalendar);
+        return refresh(CALENDAR, calendarCall(today), ScheduleRepository::validateCalendar);
+    }
+
+    Call<List<CalendarEvent>> calendarCall(LocalDate today) {
+        YearMonth current = YearMonth.from(today);
+        return api.getCalendar(current.minusMonths(3).atDay(1).toString(),
+                current.plusMonths(3).plusMonths(1).atDay(1).toString());
+    }
+
+    void saveForSync(List<PlanningDaySummary> planning, List<CalendarEvent> calendar) {
+        database.scheduleSnapshotDao().save(new ScheduleSnapshot(PLANNING, gson.toJson(planning)));
+        database.scheduleSnapshotDao().save(new ScheduleSnapshot(CALENDAR, gson.toJson(calendar)));
     }
 
     public void discardLocation(int id) {
@@ -113,6 +123,7 @@ public final class ScheduleRepository {
     }
 
     private <T, R> Call<List<T>> refresh(String kind, Call<List<T>> call, Function<List<T>, List<R>> map) {
+        long revision = session.getWriteRevision();
         call.enqueue(new Callback<List<T>>() {
             @Override
             public void onResponse(Call<List<T>> call, Response<List<T>> response) {
@@ -125,7 +136,7 @@ public final class ScheduleRepository {
                     try {
                         ScheduleSnapshot snapshot = new ScheduleSnapshot(kind, gson.toJson(map.apply(events)));
                         synchronized (session) {
-                            if (!call.isCanceled() && session.isSessionActive(generation)) {
+                            if (!call.isCanceled() && session.isSessionActive(generation) && revision == session.getWriteRevision()) {
                                 database.scheduleSnapshotDao().save(snapshot);
                             }
                         }
@@ -143,7 +154,7 @@ public final class ScheduleRepository {
         return call;
     }
 
-    private static List<PlanningDaySummary> summarizePlanning(List<PlanningDay> days) {
+    static List<PlanningDaySummary> summarizePlanning(List<PlanningDay> days) {
         List<PlanningDaySummary> summaries = new ArrayList<>(days.size());
         for (PlanningDay day : days) {
             String date = LocalDate.parse(day.getDate()).toString();
@@ -170,7 +181,7 @@ public final class ScheduleRepository {
         return ((first == null ? "" : first) + " " + (second == null ? "" : second)).trim();
     }
 
-    private static List<CalendarEvent> validateCalendar(List<CalendarEvent> events) {
+    static List<CalendarEvent> validateCalendar(List<CalendarEvent> events) {
         for (CalendarEvent event : events) {
             if (LocalDate.parse(event.end).isBefore(LocalDate.parse(event.start))) {
                 throw new IllegalArgumentException("Calendar event ends before it starts");

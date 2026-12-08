@@ -1,7 +1,9 @@
 package com.ShinKaruma.conciergerie.network;
 
 import android.content.Context;
-import android.content.SharedPreferences;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.util.Log;
 
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
@@ -9,28 +11,38 @@ import androidx.lifecycle.MutableLiveData;
 import com.ShinKaruma.conciergerie.database.AppDatabase;
 import com.ShinKaruma.conciergerie.notifications.RentalReminders;
 import com.ShinKaruma.conciergerie.pojo.User;
+import com.ShinKaruma.conciergerie.sync.BusinessSync;
 import java.util.Objects;
 
 public class SessionManager {
     private static SessionManager instance;
-    private static final String PREF_NAME = "auth_prefs";
-    private static final String KEY_ACCESS = "access_token";
-    private static final String KEY_REFRESH = "refresh_token";
-    private static final String KEY_USER_ID = "user_id";
+
     private final Context appContext;
-    private final SharedPreferences prefs;
+    private final SessionVault vault;
+    private TokenPair tokens;
     private final MutableLiveData<Long> activeSession;
+    private final MutableLiveData<Long> onlineVerification = new MutableLiveData<>();
+    private final int bootCount;
+    private OfflineAccess.Anchor offlineAnchor;
+    private int warningHour;
     private User currentUser;
     private Integer currentUserId;
     private long sessionGeneration;
+    private long writeRevision;
     private boolean loginPending;
 
-    private SessionManager(Context context) {
+    SessionManager(Context context) {
         appContext = context.getApplicationContext();
-        prefs = appContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
-        int storedUserId = prefs.getInt(KEY_USER_ID, 0);
-        if (storedUserId > 0 && getAccessToken() != null) {
-            currentUserId = storedUserId;
+        vault = new SessionVault(appContext);
+        SessionVault.State saved = vault.load();
+        tokens = saved.tokens();
+        currentUserId = saved.userId();
+        bootCount = readBootCount(appContext);
+        offlineAnchor = saved.anchor();
+        warningHour = saved.warningHour();
+        if (offlineAnchor == null && tokens != null) {
+            long issued = JwtUtils.issuedAtMillis(tokens.getAccessToken());
+            if (issued > 0) offlineAnchor = new OfflineAccess.Anchor(issued, 0, -1);
         }
         activeSession = new MutableLiveData<>(currentUserId != null ? sessionGeneration : null);
     }
@@ -66,7 +78,7 @@ public class SessionManager {
         if (!loginPending || generation != sessionGeneration || !validTokens(tokens)) {
             return false;
         }
-        storeTokens(tokens);
+        if (!store(tokens, null, now(), 0)) return false;
         loginPending = false;
         return true;
     }
@@ -75,39 +87,57 @@ public class SessionManager {
         if (loginPending && generation == sessionGeneration) clear();
     }
 
-    private boolean validTokens(TokenPair tokens) {
+    static boolean validTokens(TokenPair tokens) {
         return tokens != null && tokens.getAccessToken() != null
                 && !tokens.getAccessToken().isEmpty()
                 && tokens.getRefreshToken() != null
                 && !tokens.getRefreshToken().isEmpty();
     }
 
-    private void storeTokens(TokenPair tokens) {
-        prefs.edit().putString(KEY_ACCESS, tokens.getAccessToken())
-                .putString(KEY_REFRESH, tokens.getRefreshToken()).apply();
+    private boolean store(TokenPair newTokens, Integer userId, OfflineAccess.Anchor anchor, int warned) {
+        try {
+            vault.save(new SessionVault.State(newTokens, userId, anchor, warned));
+            tokens = newTokens;
+            offlineAnchor = anchor;
+            warningHour = warned;
+            return true;
+        } catch (IllegalStateException error) {
+            Log.w("SessionManager", "Could not persist the local session");
+            return false;
+        }
     }
 
     public synchronized boolean replaceTokens(Snapshot expected, TokenPair tokens) {
-        if (expected == null
-                || expected.accessToken == null
-                || expected.refreshToken == null
-                || expected.generation != sessionGeneration
-                || loginPending
-                || !Objects.equals(expected.accessToken, getAccessToken())
-                || !Objects.equals(expected.refreshToken, getRefreshToken())
-                || !validTokens(tokens)) {
-            return false;
-        }
-        storeTokens(tokens);
+        return matches(expected) && validTokens(tokens) && store(tokens, currentUserId, offlineAnchor, warningHour);
+    }
+
+    public synchronized boolean revokeIfCurrent(Snapshot expected) {
+        if (!matches(expected)) return false;
+        clear();
         return true;
     }
 
+    private boolean matches(Snapshot expected) {
+        return expected != null && expected.accessToken != null && expected.refreshToken != null
+                && expected.generation == sessionGeneration && !loginPending
+                && Objects.equals(expected.accessToken, getAccessToken())
+                && Objects.equals(expected.refreshToken, getRefreshToken());
+    }
+
     public synchronized String getAccessToken() {
-        return prefs.getString(KEY_ACCESS, null);
+        return tokens == null ? null : tokens.getAccessToken();
     }
 
     public synchronized String getRefreshToken() {
-        return prefs.getString(KEY_REFRESH, null);
+        return tokens == null ? null : tokens.getRefreshToken();
+    }
+
+    public synchronized boolean hasCredentials() {
+        return validTokens(tokens) && !loginPending;
+    }
+
+    public synchronized boolean hasLocalSession() {
+        return currentUserId != null && hasCredentials();
     }
 
     public synchronized boolean hasValidAccessToken() {
@@ -117,6 +147,42 @@ public class SessionManager {
 
     public LiveData<Long> observeActiveSession() {
         return activeSession;
+    }
+
+    public LiveData<Long> observeOnlineVerification() {
+        return onlineVerification;
+    }
+
+    public synchronized boolean requiresOnlineVerification() {
+        return hasLocalSession() && offlineAge() >= OfflineAccess.LIMIT;
+    }
+
+    public synchronized long nextOfflineCheckDelay() {
+        return OfflineAccess.nextCheckDelay(offlineAge());
+    }
+
+    public synchronized int takeOfflineWarningMinutes() {
+        if (!hasLocalSession()) return 0;
+        long age = offlineAge();
+        int hour = OfflineAccess.warningHour(age, warningHour);
+        if (hour == 0 || !store(tokens, currentUserId, offlineAnchor, hour)) return 0;
+        return (int) ((OfflineAccess.LIMIT - age + 59_999) / 60_000);
+    }
+
+    private long offlineAge() {
+        return OfflineAccess.age(offlineAnchor, System.currentTimeMillis(), SystemClock.elapsedRealtime(), bootCount);
+    }
+
+    private OfflineAccess.Anchor now() {
+        return new OfflineAccess.Anchor(System.currentTimeMillis(), SystemClock.elapsedRealtime(), bootCount);
+    }
+
+    private static int readBootCount(Context context) {
+        try {
+            return Settings.Global.getInt(context.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+        } catch (SecurityException error) {
+            return -1;
+        }
     }
 
     public synchronized User getCurrentUser() { return currentUser; }
@@ -133,17 +199,27 @@ public class SessionManager {
             clear();
             return false;
         }
-        currentUser = user;
+        OfflineAccess.Anchor verified = now();
+        if (!store(tokens, user.getId(), verified, 0)) return false;
         if (currentUserId == null) {
             currentUserId = user.getId();
-            prefs.edit().putInt(KEY_USER_ID, currentUserId).apply();
             activeSession.postValue(sessionGeneration);
         }
+        currentUser = user;
+        onlineVerification.postValue(verified.wallTime());
         return true;
     }
 
     public synchronized boolean isSessionActive(long generation) {
         return generation == sessionGeneration && currentUserId != null && !loginPending;
+    }
+
+    public synchronized long getWriteRevision() {
+        return writeRevision;
+    }
+
+    synchronized void recordWrite(long generation) {
+        if (isSessionActive(generation)) writeRevision++;
     }
 
     public synchronized AppDatabase getDatabase(long generation) {
@@ -159,9 +235,16 @@ public class SessionManager {
         loginPending = false;
         currentUser = null;
         currentUserId = null;
-        prefs.edit().clear().apply();
-        activeSession.postValue(null);
-        RentalReminders.cancel(appContext);
-        AppDatabase.closeInstance();
+        tokens = null;
+        offlineAnchor = null;
+        warningHour = 0;
+        try {
+            vault.clear();
+        } finally {
+            activeSession.postValue(null);
+            RentalReminders.cancel(appContext);
+            BusinessSync.cancelSchedule(appContext);
+            AppDatabase.closeInstance();
+        }
     }
 }

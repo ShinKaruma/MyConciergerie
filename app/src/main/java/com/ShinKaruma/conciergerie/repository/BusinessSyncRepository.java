@@ -1,0 +1,194 @@
+package com.ShinKaruma.conciergerie.repository;
+
+import androidx.lifecycle.LiveData;
+import androidx.lifecycle.Transformations;
+
+import com.ShinKaruma.conciergerie.database.AppDatabase;
+import com.ShinKaruma.conciergerie.database.ScheduleSnapshot;
+import com.ShinKaruma.conciergerie.database.ScheduleSnapshotDao;
+import com.ShinKaruma.conciergerie.network.APIInterface;
+import com.ShinKaruma.conciergerie.network.SessionManager;
+import com.ShinKaruma.conciergerie.pojo.Appartement;
+import com.ShinKaruma.conciergerie.pojo.CalendarEvent;
+import com.ShinKaruma.conciergerie.pojo.CatalogService;
+import com.ShinKaruma.conciergerie.pojo.Location;
+import com.ShinKaruma.conciergerie.pojo.LocationDetail;
+import com.ShinKaruma.conciergerie.pojo.PlanningDay;
+import com.ShinKaruma.conciergerie.pojo.PlanningDaySummary;
+import com.ShinKaruma.conciergerie.pojo.Proprietaire;
+import com.google.gson.Gson;
+import com.google.gson.reflect.TypeToken;
+
+import java.io.IOException;
+import java.lang.reflect.Type;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.IntFunction;
+import java.util.function.ToIntFunction;
+
+import retrofit2.Call;
+import retrofit2.Response;
+
+public final class BusinessSyncRepository {
+    private static final String CATALOG = "service_catalog";
+    private static final String OWNERS = "property_owners";
+    private static final String LAST_SYNC = "last_business_sync";
+    private static final String LOCATION_PREFIX = "location/";
+    private static final Type CATALOG_TYPE = new TypeToken<List<CatalogService>>() {}.getType();
+    private static final Type OWNERS_TYPE = new TypeToken<List<Proprietaire>>() {}.getType();
+
+    public interface Reader {
+        <T> T read(Call<T> call) throws IOException;
+    }
+
+    private final SessionManager session;
+    private final long generation;
+    private final AppDatabase database;
+    private final ScheduleSnapshotDao snapshots;
+    private final APIInterface api;
+    private final Gson gson = new Gson();
+
+    public BusinessSyncRepository(SessionManager session, long generation, APIInterface api) {
+        this.session = session;
+        this.generation = generation;
+        this.database = session.getDatabase(generation);
+        this.snapshots = database.scheduleSnapshotDao();
+        this.api = api;
+    }
+
+    public void refresh(Reader reader) throws IOException {
+        long revision = session.getWriteRevision();
+        List<Appartement> apartments = readPages(api::getAppartementsPage, Appartement::getId, reader);
+        AppartementRepository apartmentRepository = new AppartementRepository(session, generation, api);
+        ScheduleRepository scheduleRepository = new ScheduleRepository(session, generation, api);
+        List<Appartement> details = new ArrayList<>();
+        Set<Integer> locationIds = new LinkedHashSet<>();
+        for (Appartement apartment : apartments) {
+            int id = apartment.getId();
+            Appartement detail = reader.read(api.getAppartementById(id));
+            if (detail.getId() != id || detail.getLocations() == null) {
+                throw new IOException("Incomplete apartment detail");
+            }
+            details.add(detail);
+            for (Location location : detail.getLocations()) {
+                if (location == null || location.getId() <= 0) throw new IOException("Invalid location");
+                locationIds.add(location.getId());
+            }
+            Location active = detail.getLocationActive();
+            if (active != null && active.getId() > 0) locationIds.add(active.getId());
+        }
+
+        List<PlanningDay> planning = reader.read(api.getPlanning());
+        List<PlanningDaySummary> summaries = ScheduleRepository.summarizePlanning(planning);
+        for (PlanningDaySummary day : summaries) {
+            for (PlanningDaySummary.Event event : day.events) {
+                if (event.locationId > 0) locationIds.add(event.locationId);
+            }
+        }
+        LocalDate today = LocalDate.now(ZoneId.of("Europe/Paris"));
+        List<CalendarEvent> calendar = ScheduleRepository.validateCalendar(reader.read(scheduleRepository.calendarCall(today)));
+        for (CalendarEvent event : calendar) {
+            if (event.id > 0) locationIds.add(event.id);
+        }
+        List<Proprietaire> owners = readPages(api::getProprietairesPage, Proprietaire::getProprietaireId, reader);
+        List<CatalogService> catalog = readPages(api::getServices, CatalogService::getId, reader);
+
+        Map<Integer, LocationDetail> locations = new LinkedHashMap<>();
+        for (int id : locationIds) {
+            LocationDetail location = reader.read(api.getLocation(id));
+            if (!validLocation(location, id)) {
+                throw new IOException("Incomplete rental detail");
+            }
+            locations.put(id, location);
+        }
+
+        // Build every response before opening a Room transaction. A failed page never replaces the cache.
+        synchronized (session) {
+            if (!session.isSessionActive(generation) || revision != session.getWriteRevision()) {
+                throw new IOException("Session or data changed during synchronization");
+            }
+            database.runInTransaction(() -> {
+                apartmentRepository.saveCompleteSync(apartments, details);
+                scheduleRepository.saveForSync(summaries, calendar);
+                snapshots.deleteMatching(LOCATION_PREFIX + "%");
+                for (Map.Entry<Integer, LocationDetail> location : locations.entrySet()) {
+                    save(LOCATION_PREFIX + location.getKey(), location.getValue());
+                }
+                save(OWNERS, owners);
+                save(CATALOG, catalog);
+                save(LAST_SYNC, System.currentTimeMillis());
+            });
+        }
+    }
+
+    static <T> List<T> readPages(IntFunction<Call<List<T>>> request, ToIntFunction<T> id, Reader reader)
+            throws IOException {
+        Set<Integer> seen = new HashSet<>();
+        List<T> results = new ArrayList<>();
+        for (int page = 1; ; page++) {
+            List<T> rows = reader.read(request.apply(page));
+            if (rows.isEmpty()) return results;
+            for (T row : rows) {
+                if (row == null || id.applyAsInt(row) <= 0 || !seen.add(id.applyAsInt(row))) {
+                    throw new IOException("Incomplete or repeated collection page");
+                }
+                results.add(row);
+            }
+        }
+    }
+
+    public static <T> T requireSuccess(Call<T> call) throws IOException {
+        Response<T> response = call.execute();
+        if (response.errorBody() != null) response.errorBody().close();
+        if (!response.isSuccessful() || response.body() == null) {
+            throw new IOException("Synchronization request failed: HTTP " + response.code());
+        }
+        return response.body();
+    }
+
+    public LiveData<Long> observeLastSync() {
+        return observe(LAST_SYNC, Long.class);
+    }
+
+    public LiveData<List<CatalogService>> observeCatalog() {
+        return observe(CATALOG, CATALOG_TYPE);
+    }
+
+    public LiveData<List<Proprietaire>> observeOwners() {
+        return observe(OWNERS, OWNERS_TYPE);
+    }
+
+    public LiveData<LocationDetail> observeLocation(int id) {
+        return observe(LOCATION_PREFIX + id, LocationDetail.class);
+    }
+
+    public void saveLocation(int id, LocationDetail location) {
+        if (location == null) {
+            snapshots.deleteMatching(LOCATION_PREFIX + id);
+        } else if (validLocation(location, id)) {
+            save(LOCATION_PREFIX + id, location);
+        }
+    }
+
+    private static boolean validLocation(LocationDetail location, int id) {
+        return location != null && location.getId() == id && location.getDateDebut() != null
+                && location.getDateFin() != null && !location.getDateFin().before(location.getDateDebut())
+                && location.getServices() != null;
+    }
+
+    private void save(String key, Object value) {
+        snapshots.save(new ScheduleSnapshot(key, gson.toJson(value)));
+    }
+
+    private <T> LiveData<T> observe(String key, Type type) {
+        return Transformations.map(snapshots.observe(key),
+                row -> row == null ? null : gson.fromJson(row.payload, type));
+    }
+}

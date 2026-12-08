@@ -73,7 +73,7 @@ public final class AccountFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         session = SessionManager.getInstance(requireContext());
         generation = session.getSessionGeneration();
-        api = APIClient.createApi(requireContext(), false);
+        api = APIClient.createApi(requireContext());
         binding.accountToolbar.setNavigationOnClickListener(v -> getParentFragmentManager().popBackStack());
         binding.accountSave.setOnClickListener(v -> saveProfile());
         binding.accountChangePassword.setOnClickListener(v -> changePassword());

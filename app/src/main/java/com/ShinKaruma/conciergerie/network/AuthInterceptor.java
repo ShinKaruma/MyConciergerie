@@ -7,72 +7,78 @@ import okhttp3.Request;
 import okhttp3.Response;
 
 public class AuthInterceptor implements Interceptor {
-    private final SessionManager sessionManager;
-    private final TokenRefreshService refreshService;
+    private final SessionManager sessions;
+    private final TokenRefreshService refresh;
+    private final long generation;
 
-    public AuthInterceptor(SessionManager sessionManager, TokenRefreshService refreshService) {
-        this.sessionManager = sessionManager;
-        this.refreshService = refreshService;
+    public AuthInterceptor(SessionManager sessions, TokenRefreshService refresh) {
+        this.sessions = sessions;
+        this.refresh = refresh;
+        this.generation = sessions.getSessionGeneration();
     }
 
     @Override
     public Response intercept(Chain chain) throws IOException {
-        SessionManager.Snapshot initial = sessionManager.snapshot();
-        Request request = authorize(chain.request(), initial.accessToken);
-        Response response = chain.proceed(request);
-        try {
-            ensureCurrent(initial.generation);
-            if (response.code() != 401 || initial.accessToken == null) return response;
+        SessionManager.Snapshot initial = sessions.snapshot();
+        if (initial.generation != generation) {
+            throw new IOException("Obsolete authentication client");
+        }
+        if (initial.accessToken != null && JwtUtils.isExpired(initial.accessToken)) {
+            String renewed = renew(initial);
+            return proceed(chain, initial.generation, renewed);
+        }
 
-            String retryToken;
-            synchronized (this) {
-                SessionManager.Snapshot current = sessionManager.snapshot();
-                ensureCurrent(initial.generation);
-                if (current.generation != initial.generation) {
-                    throw new IOException("Obsolete authentication session");
-                }
-                if (!Objects.equals(initial.accessToken, current.accessToken)) {
-                    retryToken = current.accessToken;
-                } else {
-                    if (current.refreshToken == null) return response;
-                    TokenPair refreshed = refreshService.refresh(current.refreshToken);
-                    ensureCurrent(initial.generation);
-                    if (refreshed == null) return response;
-                    if (!sessionManager.replaceTokens(current, refreshed)) {
-                        SessionManager.Snapshot latest = sessionManager.snapshot();
-                        if (latest.generation != initial.generation
-                                || Objects.equals(current.accessToken, latest.accessToken)) {
-                            throw new IOException("Authentication refresh superseded");
-                        }
-                        retryToken = latest.accessToken;
-                    } else {
-                        retryToken = refreshed.getAccessToken();
-                    }
-                }
-            }
-            if (retryToken == null) return response;
+        Response response = proceed(chain, initial.generation, initial.accessToken);
+        if (response.code() != 401 || initial.accessToken == null) {
+            return response;
+        }
+
+        response.close();
+        return proceed(chain, initial.generation, renew(initial));
+    }
+
+    private String renew(SessionManager.Snapshot initial) throws IOException {
+        synchronized (refresh) {
+            SessionManager.Snapshot current = sessions.snapshot();
             ensureCurrent(initial.generation);
-            response.close();
-            Response retry = chain.proceed(authorize(request, retryToken));
-            if (!sessionManager.isGenerationCurrent(initial.generation)) {
-                retry.close();
-                throw new IOException("Obsolete authentication session");
+            if (!Objects.equals(initial.accessToken, current.accessToken)) {
+                return current.accessToken;
             }
-            return retry;
-        } catch (IOException | RuntimeException e) {
-            response.close();
-            throw e;
+            if (current.refreshToken == null) {
+                throw new IOException("Session has no refresh token");
+            }
+            TokenRefreshService.Result result = refresh.refresh(current.refreshToken);
+            ensureCurrent(initial.generation);
+            if (result.outcome() == TokenRefreshService.Outcome.REJECTED) {
+                sessions.revokeIfCurrent(current);
+                throw new IOException("Session rejected by the server");
+            }
+            if (result.outcome() == TokenRefreshService.Outcome.REFRESHED
+                    && sessions.replaceTokens(current, result.tokens())) {
+                return result.tokens().getAccessToken();
+            }
+            throw new IOException("Token refresh is temporarily unavailable");
         }
     }
 
-    private Request authorize(Request request, String token) {
-        Request.Builder builder = request.newBuilder().removeHeader("Authorization");
-        if (token != null) builder.header("Authorization", "Bearer " + token);
-        return builder.build();
+    private Response proceed(Chain chain, long generation, String token) throws IOException {
+        ensureCurrent(generation);
+        Request.Builder request = chain.request().newBuilder().removeHeader("Authorization");
+        if (token != null) request.header("Authorization", "Bearer " + token);
+
+        Response response = chain.proceed(request.build());
+        if (!sessions.isGenerationCurrent(generation)) {
+            response.close();
+            throw new IOException("Obsolete authentication session");
+        }
+        if (response.isSuccessful() && !"GET".equals(chain.request().method())) {
+            sessions.recordWrite(generation);
+        }
+        return response;
     }
 
     private void ensureCurrent(long generation) throws IOException {
-        if (!sessionManager.isGenerationCurrent(generation)) {
+        if (!sessions.isGenerationCurrent(generation)) {
             throw new IOException("Obsolete authentication session");
         }
     }

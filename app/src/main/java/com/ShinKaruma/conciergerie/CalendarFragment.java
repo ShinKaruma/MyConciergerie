@@ -36,7 +36,6 @@ import java.util.List;
 import java.util.Map;
 
 import kotlin.Unit;
-import retrofit2.Call;
 
 public class CalendarFragment extends Fragment {
     private CalendarView calendarView;
@@ -51,7 +50,6 @@ public class CalendarFragment extends Fragment {
     private final Map<LocalDate, List<CalendarEvent>> eventsByDate = new HashMap<>();
     private final List<CalendarEvent> selectedDayEvents = new ArrayList<>();
     private LiveData<List<CalendarEvent>> cachedCalendar;
-    private Call<?> refresh;
 
     @Nullable
     @Override
@@ -95,7 +93,6 @@ public class CalendarFragment extends Fragment {
                     renderEvents(events);
                 }
             });
-            refresh = repository.refreshCalendar(today);
         });
     }
 
@@ -179,10 +176,6 @@ public class CalendarFragment extends Fragment {
         if (cachedCalendar != null) {
             cachedCalendar.removeObservers(getViewLifecycleOwner());
             cachedCalendar = null;
-        }
-        if (refresh != null) {
-            refresh.cancel();
-            refresh = null;
         }
     }
 

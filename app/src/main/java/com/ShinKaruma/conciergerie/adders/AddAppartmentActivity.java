@@ -8,12 +8,12 @@ import android.widget.Spinner;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+import com.ShinKaruma.conciergerie.AccountProtectedActivity;
 import com.ShinKaruma.conciergerie.R;
 import com.ShinKaruma.conciergerie.network.APIClient;
 import com.ShinKaruma.conciergerie.network.APIInterface;
@@ -21,6 +21,7 @@ import com.ShinKaruma.conciergerie.network.SessionManager;
 import com.ShinKaruma.conciergerie.pojo.Appartement;
 import com.ShinKaruma.conciergerie.pojo.Proprietaire;
 import com.ShinKaruma.conciergerie.pojo.User;
+import com.ShinKaruma.conciergerie.repository.BusinessSyncRepository;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,7 +31,7 @@ import retrofit2.Call;
 import retrofit2.Callback;
 import retrofit2.Response;
 
-public class AddAppartmentActivity extends AppCompatActivity {
+public class AddAppartmentActivity extends AccountProtectedActivity {
     public static final String EXTRA_APPARTEMENT_ID = "appartement_id";
     private static final String STATE_OWNER = "owner_id";
     private APIInterface api;
@@ -42,6 +43,7 @@ public class AddAppartmentActivity extends AppCompatActivity {
     private Button submit;
     private Call<?> load;
     private Call<?> save;
+    private boolean cachedOwners;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -97,35 +99,48 @@ public class AddAppartmentActivity extends AppCompatActivity {
     }
 
     private void loadOwners(Proprietaire originalOwner, int selectedOwner) {
+        if (session.isSessionActive(generation)) {
+            new BusinessSyncRepository(session, generation, api).observeOwners().observe(this, owners -> {
+                if (cachedOwners || owners == null || !session.isSessionActive(generation)) return;
+                cachedOwners = true;
+                Proprietaire selected = (Proprietaire) this.owners.getSelectedItem();
+                showOwners(owners, originalOwner, selected == null ? selectedOwner : selected.getProprietaireId());
+            });
+        }
         Call<List<Proprietaire>> request = api.getProprietaires();
         load = request;
         request.enqueue(result(response -> {
+            if (cachedOwners) return;
             if (!response.isSuccessful() || response.body() == null) {
                 showError();
                 return;
             }
-            List<Proprietaire> choices = new ArrayList<>(response.body());
-            int preferred = selectedOwner;
-            if (originalOwner != null) {
-                if (preferred == 0) {
-                    preferred = originalOwner.getProprietaireId();
-                }
-                if (findOwner(choices, originalOwner.getProprietaireId()) < 0) {
-                    choices.add(originalOwner);
-                }
-            }
-            ArrayAdapter<Proprietaire> adapter = new ArrayAdapter<>(
-                    this, android.R.layout.simple_spinner_item, choices);
-            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-            owners.setAdapter(adapter);
-            int position = findOwner(choices, preferred);
-            if (position >= 0) {
-                owners.setSelection(position);
-            }
-            User current = session.getCurrentUser();
-            owners.setEnabled(current == null || !"PROPRIETAIRE".equals(current.getType()));
-            submit.setEnabled(!choices.isEmpty());
+            showOwners(response.body(), originalOwner, selectedOwner);
         }));
+    }
+
+    private void showOwners(List<Proprietaire> data, Proprietaire originalOwner, int selectedOwner) {
+        List<Proprietaire> choices = new ArrayList<>(data);
+        int preferred = selectedOwner;
+        if (originalOwner != null) {
+            if (preferred == 0) {
+                preferred = originalOwner.getProprietaireId();
+            }
+            if (findOwner(choices, originalOwner.getProprietaireId()) < 0) {
+                choices.add(originalOwner);
+            }
+        }
+        ArrayAdapter<Proprietaire> adapter = new ArrayAdapter<>(
+                this, android.R.layout.simple_spinner_item, choices);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        owners.setAdapter(adapter);
+        int position = findOwner(choices, preferred);
+        if (position >= 0) {
+            owners.setSelection(position);
+        }
+        User current = session.getCurrentUser();
+        owners.setEnabled(current == null || !"PROPRIETAIRE".equals(current.getType()));
+        submit.setEnabled(!choices.isEmpty());
     }
 
     private static int findOwner(List<Proprietaire> choices, int id) {

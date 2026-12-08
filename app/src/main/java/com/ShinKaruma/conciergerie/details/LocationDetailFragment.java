@@ -26,6 +26,7 @@ import com.ShinKaruma.conciergerie.network.SessionManager;
 import com.ShinKaruma.conciergerie.pojo.LocationDetail;
 import com.ShinKaruma.conciergerie.pojo.LocationServiceSummary;
 import com.ShinKaruma.conciergerie.repository.ScheduleRepository;
+import com.ShinKaruma.conciergerie.repository.BusinessSyncRepository;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
@@ -53,6 +54,7 @@ public class LocationDetailFragment extends Fragment {
     private Call<LocationDetail> load;
     private Call<?> mutation;
     private LocationDetail location;
+    private BusinessSyncRepository cache;
     private MaterialToolbar toolbar;
 
     public static void open(Fragment source, int id) {
@@ -92,6 +94,7 @@ public class LocationDetailFragment extends Fragment {
                     if (service != null && location != null && session.isGenerationCurrent(generation)) {
                         location.addService(service);
                         render(view, location);
+                        saveCachedLocation(location);
                     }
                 });
 
@@ -119,22 +122,49 @@ public class LocationDetailFragment extends Fragment {
             }
             return false;
         });
+        if (session.isSessionActive(generation)) {
+            cache = new BusinessSyncRepository(session, generation, api);
+            cache.observeLocation(locationId).observe(getViewLifecycleOwner(), cached -> {
+                if (cached != null && mutation == null && session.isSessionActive(generation)) {
+                    hideProgress(view);
+                    render(view, cached);
+                }
+            });
+        }
         loadLocation(view);
     }
 
     private void loadLocation(View view) {
+        long revision = session.getWriteRevision();
         load = api.getLocation(locationId);
         load.enqueue(result(view, response -> {
             hideProgress(view);
             if (response.isSuccessful() && response.body() != null) {
-                render(view, response.body());
-            } else {
+                if (revision == session.getWriteRevision() && mutation == null) {
+                    render(view, response.body());
+                    saveCachedLocation(response.body());
+                }
+            } else if (location == null) {
                 view.findViewById(R.id.locationDetailError).setVisibility(View.VISIBLE);
             }
         }, () -> {
             hideProgress(view);
-            view.findViewById(R.id.locationDetailError).setVisibility(View.VISIBLE);
+            if (location == null) view.findViewById(R.id.locationDetailError).setVisibility(View.VISIBLE);
         }));
+    }
+
+    private void saveCachedLocation(LocationDetail value) {
+        BusinessSyncRepository target = cache;
+        if (target == null || !session.isSessionActive(generation)) return;
+        AppDatabase db = session.getDatabase(generation);
+        long revision = session.getWriteRevision();
+        db.getTransactionExecutor().execute(() -> {
+            synchronized (session) {
+                if (session.isSessionActive(generation) && revision == session.getWriteRevision()) {
+                    target.saveLocation(locationId, value);
+                }
+            }
+        });
     }
 
     private void render(View view, LocationDetail value) {
@@ -269,6 +299,7 @@ public class LocationDetailFragment extends Fragment {
         }
         AppDatabase db = session.getDatabase(generation);
         ScheduleRepository schedule = new ScheduleRepository(session, generation, api);
+        BusinessSyncRepository currentCache = cache;
         db.getTransactionExecutor().execute(() -> {
             try {
                 synchronized (session) {
@@ -281,6 +312,7 @@ public class LocationDetailFragment extends Fragment {
                         } else {
                             db.locationDao().updateDatesByServerId(locationId, updated.getDateDebut(), updated.getDateFin());
                         }
+                        if (currentCache != null) currentCache.saveLocation(locationId, updated);
                         schedule.discardLocation(locationId);
                     });
                 }
@@ -344,6 +376,7 @@ public class LocationDetailFragment extends Fragment {
             load = null;
         }
         location = null;
+        cache = null;
         toolbar = null;
         super.onDestroyView();
     }

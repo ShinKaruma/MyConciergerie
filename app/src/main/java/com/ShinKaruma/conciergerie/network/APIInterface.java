@@ -65,8 +65,10 @@ public interface APIInterface {
     );
 
     @GET("appartements")
-    Call<List<Appartement>> getAppartements(
-    );
+    Call<List<Appartement>> getAppartementsPage(@Query("page") int page);
+
+    @GET("proprietaires")
+    Call<List<Proprietaire>> getProprietairesPage(@Query("page") int page);
 
     @GET("appartements/{idAppartement}")
     Call<Appartement> getAppartementById(

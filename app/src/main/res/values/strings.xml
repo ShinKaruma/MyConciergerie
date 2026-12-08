@@ -184,4 +184,16 @@
     <string name="account_incorrect_password">The current password is incorrect.</string>
     <string name="account_request_error">The request could not be completed.</string>
     <string name="account_connection_error">Could not connect to the server.</string>
+    <string name="local_lock_message">Unlock to access your account on this device.</string>
+    <string name="local_lock_setup_message">Set a device PIN, pattern or password to protect your account.</string>
+    <string name="local_lock_unlock">Unlock MyConciergerie</string>
+    <string name="local_lock_setup">Open security settings</string>
+    <string name="local_lock_use_credential">Use screen lock</string>
+    <string name="local_lock_confirm_logout">Sign out of this account? Signing in again requires an internet connection.</string>
+    <string name="sync_offline">Offline</string>
+    <string name="sync_last_at">Last sync %1$s at %2$s</string>
+    <string name="sync_offline_last_at">Offline · last sync %1$s at %2$s</string>
+    <string name="offline_access_expired">Reconnect to the internet to verify your account and synchronize your data. Your saved data is still on this device.</string>
+    <string name="offline_access_retry">Check connection</string>
+    <string name="offline_access_warning">Offline · reconnect within %1$dh %2$02dm</string>
 </resources>

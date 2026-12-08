@@ -54,6 +54,91 @@ public class SessionManagerTest {
         }
     }
 
+    @Test
+    public void expiredAccessTokenStillRestoresTheIdentifiedLocalSession() {
+        long generation = session.beginLogin();
+        assertTrue(session.completeLogin(generation, new TokenPair("header.eyJleHAiOjF9.signature", "refresh")));
+        assertTrue(session.setCurrentUser(generation, createUser(42)));
+
+        SessionManager restarted = new SessionManager(context);
+        assertTrue(restarted.hasLocalSession());
+        assertFalse(restarted.hasValidAccessToken());
+        assertEquals(Integer.valueOf(42), restarted.getCurrentUserId());
+        assertEquals("refresh", restarted.getRefreshToken());
+    }
+
+    @Test
+    public void legacyCredentialsAreMigratedAndDoNotReappearAfterLogout() {
+        context.getSharedPreferences(SessionVault.LEGACY, Context.MODE_PRIVATE).edit()
+                .putString("access_token", "legacy-access")
+                .putString("refresh_token", "legacy-refresh")
+                .putInt("user_id", 42).commit();
+
+        SessionManager restarted = new SessionManager(context);
+        assertTrue(restarted.hasLocalSession());
+        assertEquals("legacy-access", restarted.getAccessToken());
+        assertTrue(context.getSharedPreferences(SessionVault.LEGACY, Context.MODE_PRIVATE).getAll().isEmpty());
+        String sealed = context.getSharedPreferences(SessionVault.SEALED, Context.MODE_PRIVATE)
+                .getString("session", "");
+        assertFalse(sealed.isEmpty());
+        assertFalse(sealed.contains("legacy-refresh"));
+        restarted.clear();
+        assertFalse(new SessionManager(context).hasLocalSession());
+    }
+
+    @Test
+    public void tamperedCredentialStorageFailsClosed() {
+        loginAs(42);
+        context.getSharedPreferences(SessionVault.SEALED, Context.MODE_PRIVATE).edit()
+                .putString("session", "corrupted").commit();
+        assertFalse(new SessionManager(context).hasLocalSession());
+    }
+
+    @Test
+    public void serverRejectionOnlyClearsTheMatchingSession() {
+        loginAs(42);
+        SessionManager.Snapshot obsolete = session.snapshot();
+        loginAs(51);
+
+        assertFalse(session.revokeIfCurrent(obsolete));
+        assertEquals(Integer.valueOf(51), session.getCurrentUserId());
+        assertTrue(session.revokeIfCurrent(session.snapshot()));
+        assertFalse(new SessionManager(context).hasLocalSession());
+    }
+
+    @Test
+    public void offlineExpirySurvivesRestartAndOnlineVerificationKeepsTheSameDatabase() {
+        long generation = loginAs(42);
+        AppDatabase database = session.getDatabase(generation);
+        new SessionVault(context).save(new SessionVault.State(
+                new TokenPair(session.getAccessToken(), session.getRefreshToken()), 42,
+                new OfflineAccess.Anchor(System.currentTimeMillis() - OfflineAccess.LIMIT - 100, 0, -1), 23));
+        SessionManager restarted = new SessionManager(context);
+        long restoredGeneration = restarted.getSessionGeneration();
+
+        assertTrue(restarted.hasLocalSession());
+        assertTrue(restarted.requiresOnlineVerification());
+        assertEquals(0, restarted.takeOfflineWarningMinutes());
+        assertSame(database, restarted.getDatabase(restoredGeneration));
+        assertTrue(restarted.setCurrentUser(restoredGeneration, createUser(42)));
+        assertFalse(restarted.requiresOnlineVerification());
+        assertFalse(new SessionManager(context).requiresOnlineVerification());
+        assertSame(database, restarted.getDatabase(restoredGeneration));
+    }
+
+    @Test
+    public void offlineReminderIsRememberedAcrossRestart() {
+        loginAs(42);
+        new SessionVault(context).save(new SessionVault.State(
+                new TokenPair(session.getAccessToken(), session.getRefreshToken()), 42,
+                new OfflineAccess.Anchor(System.currentTimeMillis() - 13 * OfflineAccess.HOUR, 0, -1), 0));
+
+        SessionManager restarted = new SessionManager(context);
+        assertEquals(11 * 60, restarted.takeOfflineWarningMinutes());
+        assertEquals(0, restarted.takeOfflineWarningMinutes());
+        assertEquals(0, new SessionManager(context).takeOfflineWarningMinutes());
+    }
+
     // SESSION LIFECYCLE
 
     @Test

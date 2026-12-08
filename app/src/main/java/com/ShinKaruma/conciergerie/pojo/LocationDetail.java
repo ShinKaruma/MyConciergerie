@@ -5,11 +5,16 @@ import java.util.Date;
 import java.util.List;
 
 public final class LocationDetail {
+    private int id;
     private Date dateDebut;
     private Date dateFin;
     private AppartementLabel appartement;
     private Locataire locataire;
     private List<LocationServiceSummary> services;
+
+    public int getId() {
+        return id;
+    }
 
     public Date getDateDebut() {
         return dateDebut;

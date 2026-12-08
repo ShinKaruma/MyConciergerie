@@ -6,12 +6,14 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Toast;
+import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.ViewCompat;
 import androidx.fragment.app.Fragment;
+import androidx.lifecycle.LiveData;
 import androidx.viewpager2.widget.ViewPager2;
 
 import com.ShinKaruma.conciergerie.account.AccountFragment;
@@ -22,6 +24,9 @@ import com.ShinKaruma.conciergerie.network.APIInterface;
 import com.ShinKaruma.conciergerie.network.SessionManager;
 import com.ShinKaruma.conciergerie.notifications.RentalReminders;
 import com.ShinKaruma.conciergerie.pojo.User;
+import com.ShinKaruma.conciergerie.repository.BusinessSyncRepository;
+import com.ShinKaruma.conciergerie.sync.BusinessSync;
+import java.util.Date;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.tabs.TabLayout;
@@ -34,6 +39,8 @@ import retrofit2.Response;
 public class HomeFragment extends Fragment {
 
     private MaterialToolbar toolbar;
+    private LiveData<Long> lastSyncSource;
+    private Long lastSync;
 
     public HomeFragment() {}
 
@@ -78,8 +85,42 @@ public class HomeFragment extends Fragment {
                     }
                 }).attach();
 
+        observeSyncStatus(view);
         setupHomeActions(view);
         loadUserInfo();
+    }
+
+    private void observeSyncStatus(View view) {
+        TextView status = view.findViewById(R.id.homeSyncStatus);
+        SessionManager session = SessionManager.getInstance(requireContext());
+        lastSync = null;
+        session.observeActiveSession().observe(getViewLifecycleOwner(), generation -> {
+            if (lastSyncSource != null) lastSyncSource.removeObservers(getViewLifecycleOwner());
+            lastSyncSource = null;
+            lastSync = null;
+            showSyncStatus(status);
+            if (generation == null || !session.isSessionActive(generation)) return;
+            lastSyncSource = new BusinessSyncRepository(session, generation, APIClient.createApi(requireContext()))
+                    .observeLastSync();
+            lastSyncSource.observe(getViewLifecycleOwner(), timestamp -> {
+                if (!session.isSessionActive(generation)) return;
+                lastSync = timestamp;
+                showSyncStatus(status);
+            });
+        });
+        BusinessSync.connectivity().observe(getViewLifecycleOwner(), online -> showSyncStatus(status));
+    }
+
+    private void showSyncStatus(TextView status) {
+        boolean online = BusinessSync.isOnline(requireContext());
+        if (lastSync == null) {
+            status.setText(online ? R.string.schedule_not_synced : R.string.sync_offline);
+            return;
+        }
+        Date time = new Date(lastSync);
+        String date = android.text.format.DateFormat.getDateFormat(requireContext()).format(time);
+        String clock = android.text.format.DateFormat.getTimeFormat(requireContext()).format(time);
+        status.setText(getString(online ? R.string.sync_last_at : R.string.sync_offline_last_at, date, clock));
     }
 
     private void loadUserInfo() {
@@ -105,8 +146,9 @@ public class HomeFragment extends Fragment {
             public void onFailure(Call<User> call, Throwable t) {
                 if (!isAdded() || getView() == null
                         || !session.isGenerationCurrent(generation)) return;
-                Toast.makeText(requireContext(),
-                        "Erreur chargement utilisateur", Toast.LENGTH_SHORT).show();
+                if (!session.hasLocalSession()) {
+                    Toast.makeText(requireContext(), R.string.error_api_access, Toast.LENGTH_SHORT).show();
+                }
             }
         });
     }

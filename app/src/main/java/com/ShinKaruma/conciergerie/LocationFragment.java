@@ -24,11 +24,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-import retrofit2.Call;
 
 public class LocationFragment extends Fragment {
     private LiveData<List<PlanningDaySummary>> cachedPlanning;
-    private Call<?> refresh;
 
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -73,7 +71,6 @@ public class LocationFragment extends Fragment {
                 status.setText(days == null ? R.string.schedule_not_synced : R.string.planning_empty);
                 status.setVisibility(upcoming.isEmpty() ? View.VISIBLE : View.GONE);
             });
-            refresh = repository.refreshPlanning();
         });
     }
 
@@ -81,10 +78,6 @@ public class LocationFragment extends Fragment {
         if (cachedPlanning != null) {
             cachedPlanning.removeObservers(getViewLifecycleOwner());
             cachedPlanning = null;
-        }
-        if (refresh != null) {
-            refresh.cancel();
-            refresh = null;
         }
     }
 

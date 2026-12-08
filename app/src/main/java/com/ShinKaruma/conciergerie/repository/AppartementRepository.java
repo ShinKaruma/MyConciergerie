@@ -102,9 +102,11 @@ public final class AppartementRepository {
         return database.appartementDao().observeDetails(userId, serverId);
     }
 
-    public Call<List<Appartement>> refresh(Consumer<Boolean> onResult) {
-        return refresh(api.getAppartements(), appartements ->
-                database.appartementDao().replaceForUser(userId, toCacheRows(appartements)), onResult);
+    void saveCompleteSync(List<Appartement> apartments, List<Appartement> details) {
+        database.appartementDao().replaceForUser(userId, toCacheRows(apartments));
+        for (Appartement detail : details) {
+            saveDetails(detail.getId(), detail);
+        }
     }
 
     public Call<Appartement> refreshDetails(int serverId, Consumer<Boolean> onResult) {

@@ -137,4 +137,16 @@
     <string name="account_incorrect_password">Le mot de passe actuel est incorrect.</string>
     <string name="account_request_error">Impossible de terminer la demande.</string>
     <string name="account_connection_error">Impossible de joindre le serveur.</string>
+    <string name="local_lock_message">Déverrouille l’application pour accéder à ton compte sur cet appareil.</string>
+    <string name="local_lock_setup_message">Configure un code PIN, un schéma ou un mot de passe sur le téléphone pour protéger ton compte.</string>
+    <string name="local_lock_unlock">Déverrouiller MyConciergerie</string>
+    <string name="local_lock_setup">Ouvrir les paramètres de sécurité</string>
+    <string name="local_lock_use_credential">Utiliser le code du téléphone</string>
+    <string name="local_lock_confirm_logout">Te déconnecter de ce compte ? Une connexion Internet sera nécessaire pour te reconnecter.</string>
+    <string name="sync_offline">Hors ligne</string>
+    <string name="sync_last_at">Dernière synchronisation le %1$s à %2$s</string>
+    <string name="sync_offline_last_at">Hors ligne · dernière synchronisation le %1$s à %2$s</string>
+    <string name="offline_access_expired">Reconnecte-toi à Internet pour vérifier ton compte et synchroniser tes données. Tes données enregistrées sont toujours sur cet appareil.</string>
+    <string name="offline_access_retry">Vérifier la connexion</string>
+    <string name="offline_access_warning">Hors ligne · reconnecte-toi sous %1$dh %2$02d</string>
 </resources>

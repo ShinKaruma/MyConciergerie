@@ -23,7 +23,7 @@ public class LauncherActivity extends AppCompatActivity {
 
     private boolean checkUserSession(){
         SessionManager sessionManager = SessionManager.getInstance(this);
-        return sessionManager.hasValidAccessToken();
+        return sessionManager.hasLocalSession() || sessionManager.hasValidAccessToken();
     }
 
 }

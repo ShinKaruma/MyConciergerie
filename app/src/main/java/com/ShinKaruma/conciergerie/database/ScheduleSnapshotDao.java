@@ -13,6 +13,9 @@ public interface ScheduleSnapshotDao {
     @Query("SELECT * FROM schedule_snapshots WHERE kind = :kind")
     ScheduleSnapshot find(String kind);
 
+    @Query("DELETE FROM schedule_snapshots WHERE kind LIKE :pattern")
+    void deleteMatching(String pattern);
+
     @Upsert
     void save(ScheduleSnapshot snapshot);
 }

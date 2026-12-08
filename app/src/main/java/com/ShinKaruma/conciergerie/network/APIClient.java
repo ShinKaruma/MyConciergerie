@@ -4,7 +4,6 @@ import android.content.Context;
 
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
-import okhttp3.logging.HttpLoggingInterceptor;
 import retrofit2.Retrofit;
 import retrofit2.converter.gson.GsonConverterFactory;
 
@@ -13,20 +12,11 @@ public class APIClient {
 
     private static final String BASE_URL = "http://192.168.3.128:8080/api/";
 
-    private static Retrofit retrofit;
+    private static final TokenRefreshService REFRESH = new TokenRefreshService(AuthApiClient.getInstance());
 
     public static APIInterface createApi(Context context) {
-        return createApi(context, true);
-    }
-
-    public static APIInterface createApi(Context context, boolean logTraffic) {
         SessionManager sessionManager = SessionManager.getInstance(context);
-        TokenRefreshService tokenRefreshService = new TokenRefreshService(AuthApiClient.getInstance());
-
-        HttpLoggingInterceptor logging = new HttpLoggingInterceptor();
-        logging.setLevel(logTraffic ? HttpLoggingInterceptor.Level.BODY : HttpLoggingInterceptor.Level.NONE);
-
-        AuthInterceptor interceptor = new AuthInterceptor(sessionManager, tokenRefreshService);
+        AuthInterceptor interceptor = new AuthInterceptor(sessionManager, REFRESH);
 
         OkHttpClient client = new OkHttpClient.Builder()
                 .addInterceptor(chain -> {
@@ -40,18 +30,14 @@ public class APIClient {
                     return chain.proceed(request);
                 })
                 .addInterceptor(interceptor)
-                .addInterceptor(logging)
                 .build();
 
-
-        retrofit = new Retrofit.Builder()
+        return new Retrofit.Builder()
                 .baseUrl(BASE_URL)
-
                 .addConverterFactory(GsonConverterFactory.create())
                 .client(client)
-                .build();
-
-        return retrofit.create(APIInterface.class);
+                .build()
+                .create(APIInterface.class);
     }
 
 }
