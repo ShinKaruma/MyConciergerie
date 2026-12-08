@@ -13,6 +13,7 @@ import com.ShinKaruma.conciergerie.pojo.Concierge;
 import com.ShinKaruma.conciergerie.pojo.PlanningDay;
 import com.ShinKaruma.conciergerie.pojo.Proprietaire;
 import com.ShinKaruma.conciergerie.pojo.User;
+import com.google.gson.JsonObject;
 
 import java.util.List;
 
@@ -33,6 +34,12 @@ public interface APIInterface {
 
     @GET("me")
     Call<User> getMe();
+
+    @PATCH("me/profile")
+    Call<User> updateProfile(@Body JsonObject fields);
+
+    @POST("me/password")
+    Call<Void> changePassword(@Body JsonObject passwords);
 
     @GET("proprietaires")
     Call<List<Proprietaire>> getProprietaires(

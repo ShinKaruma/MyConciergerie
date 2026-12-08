@@ -14,7 +14,10 @@
             android:id="@+id/tvDay"
             android:layout_width="match_parent"
             android:layout_height="36dp"
+            android:background="@drawable/bg_calendar_selected_day"
             android:gravity="center"
+            android:importantForAccessibility="no"
+            android:textColor="@color/calendar_day_text"
             android:textSize="14sp" />
 
         <!-- conteneur des barres -->

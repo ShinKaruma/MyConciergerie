@@ -153,4 +153,35 @@
         <item quantity="one">%d scheduled service</item>
         <item quantity="other">%d scheduled services</item>
     </plurals>
+    <string name="planning_arrival">Arrival</string>
+    <string name="planning_departure">Departure</string>
+    <string name="calendar_day_empty">No bookings for this day</string>
+    <string name="calendar_stay_dates">%1$s – %2$s</string>
+    <string name="account_title">Account</string>
+    <string name="account_back">Back</string>
+    <string name="account_profile">Personal details</string>
+    <string name="account_first_name">First name</string>
+    <string name="account_last_name">Last name</string>
+    <string name="account_email">Email</string>
+    <string name="account_phone">Phone</string>
+    <string name="account_save">Save details</string>
+    <string name="account_password_section">Password</string>
+    <string name="account_current_password">Current password</string>
+    <string name="account_new_password">New password</string>
+    <string name="account_repeat_password">Confirm new password</string>
+    <string name="account_change_password">Change password</string>
+    <string name="account_color_value">Calendar color · %1$s</string>
+    <string name="account_confirm_email">Confirm email change</string>
+    <string name="account_current_password_required">Enter your current password.</string>
+    <string name="account_invalid_profile">Check that your first name, last name and phone number are filled in.</string>
+    <string name="account_invalid_email">Enter a valid email address.</string>
+    <string name="account_no_changes">No changes to save.</string>
+    <string name="account_profile_saved">Profile saved.</string>
+    <string name="account_invalid_password">Choose a different password with at least 8 characters and no more than 72 bytes.</string>
+    <string name="account_password_mismatch">The passwords do not match.</string>
+    <string name="account_password_changed">Password changed. Sign in again.</string>
+    <string name="account_email_in_use">This email address is already in use.</string>
+    <string name="account_incorrect_password">The current password is incorrect.</string>
+    <string name="account_request_error">The request could not be completed.</string>
+    <string name="account_connection_error">Could not connect to the server.</string>
 </resources>

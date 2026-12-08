@@ -14,6 +14,7 @@ import androidx.core.view.ViewCompat;
 import androidx.fragment.app.Fragment;
 import androidx.viewpager2.widget.ViewPager2;
 
+import com.ShinKaruma.conciergerie.account.AccountFragment;
 import com.ShinKaruma.conciergerie.adders.AddAppartmentActivity;
 import com.ShinKaruma.conciergerie.services.ServiceCatalogFragment;
 import com.ShinKaruma.conciergerie.network.APIClient;
@@ -50,8 +51,8 @@ public class HomeFragment extends Fragment {
 
         toolbar = view.findViewById(R.id.homeToolbar);
         toolbar.inflateMenu(R.menu.toolbar_menu);
-        toolbar.getMenu().findItem(R.id.action_logout).setOnMenuItemClickListener(item -> {
-            logout();
+        toolbar.getMenu().findItem(R.id.action_account).setOnMenuItemClickListener(item -> {
+            AccountFragment.open(this);
             return true;
         });
 
@@ -154,20 +155,6 @@ public class HomeFragment extends Fragment {
             toggle.performClick();
             open.run();
         });
-    }
-
-    private void logout() {
-        Toast.makeText(requireContext(),
-                getString(R.string.logout_success),
-                Toast.LENGTH_SHORT).show();
-
-        SessionManager sessionManager =
-                SessionManager.getInstance(requireContext());
-        sessionManager.clear();
-
-        Intent intent = new Intent(requireContext(), AuthActivity.class);
-        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        startActivity(intent);
     }
 
     private void openAddAppartement() {

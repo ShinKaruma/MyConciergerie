@@ -29,19 +29,20 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import kotlin.Unit;
 import retrofit2.Call;
 
 public class CalendarFragment extends Fragment {
-    private static final DateTimeFormatter DISPLAY_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
-
     private CalendarView calendarView;
     private TextView tvDayEventsTitle;
+    private TextView status;
+    private boolean calendarSynced;
     private DayEventAdapter dayEventAdapter;
     private LocalDate selectedDate;
     private LocalDate firstVisibleDate;
@@ -64,7 +65,8 @@ public class CalendarFragment extends Fragment {
         super.onViewCreated(view, savedInstanceState);
         calendarView = view.findViewById(R.id.calendarView);
         tvDayEventsTitle = view.findViewById(R.id.tvDayEventsTitle);
-        TextView status = view.findViewById(R.id.calendarStatus);
+        status = view.findViewById(R.id.calendarStatus);
+        TextView monthTitle = view.findViewById(R.id.tvCalendarMonth);
         RecyclerView recycler = view.findViewById(R.id.recyclerDayEvents);
         recycler.setLayoutManager(new LinearLayoutManager(requireContext()));
         dayEventAdapter = new DayEventAdapter(selectedDayEvents, id -> LocationDetailFragment.open(this, id));
@@ -75,13 +77,12 @@ public class CalendarFragment extends Fragment {
             return false;
         });
         LocalDate today = LocalDate.now();
-        setupCalendar(today);
+        setupCalendar(today, monthTitle);
 
         SessionManager session = SessionManager.getInstance(requireContext());
         session.observeActiveSession().observe(getViewLifecycleOwner(), generation -> {
             stopObserving();
-            renderEvents(Collections.emptyList());
-            status.setVisibility(View.GONE);
+            renderEvents(null);
             if (generation == null || !session.isSessionActive(generation)) {
                 return;
             }
@@ -91,15 +92,14 @@ public class CalendarFragment extends Fragment {
             cachedCalendar = repository.observeCalendar();
             cachedCalendar.observe(getViewLifecycleOwner(), events -> {
                 if (session.isSessionActive(generation)) {
-                    status.setVisibility(events == null ? View.VISIBLE : View.GONE);
-                    renderEvents(events == null ? Collections.emptyList() : events);
+                    renderEvents(events);
                 }
             });
             refresh = repository.refreshCalendar(today);
         });
     }
 
-    private void setupCalendar(LocalDate today) {
+    private void setupCalendar(LocalDate today, TextView monthTitle) {
         YearMonth currentMonth = YearMonth.from(today);
         YearMonth firstMonth = currentMonth.minusMonths(3);
         YearMonth lastMonth = currentMonth.plusMonths(3);
@@ -119,20 +119,30 @@ public class CalendarFragment extends Fragment {
                 return new DayViewContainer(view);
             }
         });
+        DateTimeFormatter monthFormat = DateTimeFormatter.ofPattern("LLLL yyyy",
+                getResources().getConfiguration().getLocales().get(0));
+        monthTitle.setText(currentMonth.format(monthFormat));
+        calendarView.setMonthScrollListener(month -> {
+            monthTitle.setText(month.getYearMonth().format(monthFormat));
+            return Unit.INSTANCE;
+        });
         calendarView.scrollToMonth(currentMonth);
         selectDate(today);
     }
 
-    private void renderEvents(List<CalendarEvent> events) {
+    private void renderEvents(@Nullable List<CalendarEvent> events) {
+        calendarSynced = events != null;
         eventsByDate.clear();
-        for (CalendarEvent event : events) {
-            LocalDate start = LocalDate.parse(event.start);
-            LocalDate end = LocalDate.parse(event.end);
-            LocalDate date = start.isBefore(firstVisibleDate) ? firstVisibleDate : start;
-            LocalDate lastDate = end.isAfter(lastVisibleDate) ? lastVisibleDate : end;
-            while (!date.isAfter(lastDate)) {
-                eventsByDate.computeIfAbsent(date, ignored -> new ArrayList<>()).add(event);
-                date = date.plusDays(1);
+        if (events != null) {
+            for (CalendarEvent event : events) {
+                LocalDate start = LocalDate.parse(event.start);
+                LocalDate end = LocalDate.parse(event.end);
+                LocalDate date = start.isBefore(firstVisibleDate) ? firstVisibleDate : start;
+                LocalDate lastDate = end.isAfter(lastVisibleDate) ? lastVisibleDate : end;
+                while (!date.isAfter(lastDate)) {
+                    eventsByDate.computeIfAbsent(date, ignored -> new ArrayList<>()).add(event);
+                    date = date.plusDays(1);
+                }
             }
         }
         calendarView.notifyCalendarChanged();
@@ -140,14 +150,29 @@ public class CalendarFragment extends Fragment {
     }
 
     private void selectDate(LocalDate date) {
+        LocalDate previousDate = selectedDate;
         selectedDate = date;
+        if (!date.equals(previousDate)) {
+            if (previousDate != null) {
+                calendarView.notifyDateChanged(previousDate);
+            }
+            calendarView.notifyDateChanged(date);
+        }
         selectedDayEvents.clear();
         List<CalendarEvent> events = eventsByDate.get(date);
         if (events != null) {
             selectedDayEvents.addAll(events);
         }
         dayEventAdapter.notifyDataSetChanged();
-        tvDayEventsTitle.setText("Événements du " + date.format(DISPLAY_DATE));
+        tvDayEventsTitle.setText(formatDate(date));
+        status.setText(calendarSynced ? R.string.calendar_day_empty : R.string.schedule_not_synced);
+        status.setVisibility(selectedDayEvents.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    private String formatDate(LocalDate date) {
+        return DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)
+                .withLocale(getResources().getConfiguration().getLocales().get(0))
+                .format(date);
     }
 
     private void stopObserving() {
@@ -185,6 +210,10 @@ public class CalendarFragment extends Fragment {
 
         void bind(CalendarDay day) {
             this.day = day;
+            boolean selected = day.getDate().equals(selectedDate);
+            getView().setSelected(selected);
+            getView().setContentDescription(formatDate(day.getDate()));
+            textView.setSelected(selected);
             textView.setText(String.valueOf(day.getDate().getDayOfMonth()));
             layoutEvents.removeAllViews();
             List<CalendarEvent> events = eventsByDate.get(day.getDate());
@@ -193,9 +222,10 @@ public class CalendarFragment extends Fragment {
             }
             for (CalendarEvent event : events) {
                 View bar = new View(layoutEvents.getContext());
-                LinearLayout.LayoutParams params =
-                        new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 6);
-                params.setMargins(0, 2, 0, 0);
+                float density = layoutEvents.getResources().getDisplayMetrics().density;
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, Math.round(2 * density));
+                params.topMargin = Math.round(2 * density);
                 bar.setLayoutParams(params);
                 bar.setBackgroundColor(event.getDisplayColor());
                 layoutEvents.addView(bar);

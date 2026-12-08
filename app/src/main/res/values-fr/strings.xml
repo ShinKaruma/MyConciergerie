@@ -106,4 +106,35 @@
         <item quantity="one">%d prestation prévue</item>
         <item quantity="other">%d prestations prévues</item>
     </plurals>
+    <string name="planning_arrival">Arrivée</string>
+    <string name="planning_departure">Départ</string>
+    <string name="calendar_day_empty">Aucune location ce jour-là</string>
+    <string name="calendar_stay_dates">Du %1$s au %2$s</string>
+    <string name="account_title">Compte</string>
+    <string name="account_back">Retour</string>
+    <string name="account_profile">Informations personnelles</string>
+    <string name="account_first_name">Prénom</string>
+    <string name="account_last_name">Nom</string>
+    <string name="account_email">Adresse e-mail</string>
+    <string name="account_phone">Téléphone</string>
+    <string name="account_save">Enregistrer le profil</string>
+    <string name="account_password_section">Mot de passe</string>
+    <string name="account_current_password">Mot de passe actuel</string>
+    <string name="account_new_password">Nouveau mot de passe</string>
+    <string name="account_repeat_password">Confirmer le nouveau mot de passe</string>
+    <string name="account_change_password">Changer le mot de passe</string>
+    <string name="account_color_value">Couleur du calendrier · %1$s</string>
+    <string name="account_confirm_email">Confirmer le changement d’adresse e-mail</string>
+    <string name="account_current_password_required">Saisis ton mot de passe actuel.</string>
+    <string name="account_invalid_profile">Vérifie que ton prénom, ton nom et ton numéro de téléphone sont renseignés.</string>
+    <string name="account_invalid_email">Saisis une adresse e-mail valide.</string>
+    <string name="account_no_changes">Aucune modification à enregistrer.</string>
+    <string name="account_profile_saved">Profil enregistré.</string>
+    <string name="account_invalid_password">Choisis un mot de passe différent, d’au moins 8 caractères et de 72 octets maximum.</string>
+    <string name="account_password_mismatch">Les mots de passe ne correspondent pas.</string>
+    <string name="account_password_changed">Mot de passe changé. Reconnecte-toi.</string>
+    <string name="account_email_in_use">Cette adresse e-mail est déjà utilisée.</string>
+    <string name="account_incorrect_password">Le mot de passe actuel est incorrect.</string>
+    <string name="account_request_error">Impossible de terminer la demande.</string>
+    <string name="account_connection_error">Impossible de joindre le serveur.</string>
 </resources>
