@@ -320,14 +320,48 @@ public final class OfflineWrites {
         }, rentalSaved(0, completed));
     }
 
+    public void resolveFields(int conflict, String entity, JsonObject server, JsonObject fields,
+                              Consumer<Boolean> completed) {
+        store(() -> {
+            if (!List.of(APARTMENT, CATALOG).contains(entity)) throw new IllegalArgumentException("Invalid conflict target");
+            int id = server.get("id").getAsInt();
+            OfflineOperation previous = operations.latest(user, entity, id);
+            ensureConflictCanBeResolved(previous, conflict);
+            JsonObject proposal = server.deepCopy();
+            for (var field : fields.entrySet()) proposal.add(field.getKey(), field.getValue());
+            OfflineOperation resolution = operation(entity, id, EDIT, fields);
+            resolution.baseRevision = requiredRevision(server);
+            resolution.original = server.toString();
+            resolution.proposed = proposal.toString();
+            resolution.resolutionId = conflict;
+            resolution.sequence = operations.insert(resolution);
+            if (APARTMENT.equals(entity)) applyApartment(db, user, resolution);
+            else applyCatalog(db, user, resolution);
+        }, completed);
+    }
+
+    private void ensureConflictCanBeResolved(OfflineOperation previous, int conflict) {
+        while (previous != null) {
+            if (java.util.Objects.equals(previous.conflictId, conflict)) return;
+            if (java.util.Objects.equals(previous.resolutionId, conflict)
+                    && List.of(OfflineOperation.CONFLICT, OfflineOperation.REJECTED).contains(previous.state)) {
+                previous.state = OfflineOperation.ABANDONED;
+                operations.update(previous);
+                return;
+            }
+            if (!OfflineOperation.PENDING.equals(previous.state) || previous.attempts != 0 || previous.predecessor == null) {
+                throw new IllegalStateException("Another change is already pending");
+            }
+            previous = operations.find(user, previous.predecessor);
+        }
+    }
+
     public void resolveRentalDates(int conflict, com.ShinKaruma.conciergerie.pojo.LocationDetail server,
                                    Object request, Consumer<Boolean> completed) {
         store(() -> {
             int target = server.getId();
             OfflineOperation previous = operations.latest(user, RENTAL, target);
-            if (previous != null && !java.util.Objects.equals(previous.conflictId, conflict)) {
-                throw new IllegalStateException("Another change is already pending for this rental");
-            }
+            ensureConflictCanBeResolved(previous, conflict);
             JsonObject before = gson.toJsonTree(server).getAsJsonObject();
             JsonObject after = before.deepCopy();
             JsonObject changes = gson.toJsonTree(request).getAsJsonObject();
@@ -342,6 +376,57 @@ public final class OfflineWrites {
             resolution.sequence = operations.insert(resolution);
             rentals.apply(resolution);
         }, rentalSaved(server.getId(), completed));
+    }
+
+    public void correctOverlappingCreation(long sequence, Object dates, Consumer<Boolean> completed) {
+        store(() -> {
+            OfflineOperation old = operations.find(user, sequence);
+            if (old == null || !RENTAL.equals(old.entity) || !CREATE.equals(old.action)
+                    || !OfflineOperation.CONFLICT.equals(old.state) || !"rental_overlap".equals(old.failure)) {
+                throw new IllegalStateException("The creation is no longer available for correction");
+            }
+            JsonObject request = com.google.gson.JsonParser.parseString(old.payload).getAsJsonObject();
+            JsonObject proposal = com.google.gson.JsonParser.parseString(old.proposed).getAsJsonObject();
+            JsonObject changes = gson.toJsonTree(dates).getAsJsonObject();
+            for (String field : List.of("dateDebut", "dateFin")) {
+                request.add(field, changes.get(field));
+                proposal.add(field, changes.get(field));
+            }
+            OfflineOperation updated = operation(RENTAL, old.localId, CREATE, request);
+            if (old.agencyId != updated.agencyId) throw new IllegalStateException("Agency changed");
+            updated.parentId = old.parentId;
+            updated.parentOperation = old.parentOperation;
+            updated.proposed = proposal.toString();
+            // A corrected submission has a new request key but keeps its causal slot.
+            updated.sequence = old.sequence;
+            operations.update(updated);
+            old.sequence = 0;
+            old.state = OfflineOperation.ABANDONED;
+            old.projected = false;
+            old.payload = "{}";
+            old.proposed = null;
+            operations.insert(old);
+
+            for (OfflineOperation dependent : operations.projections(user)) {
+                if (dependent.sequence <= updated.sequence) continue;
+                if (RENTAL.equals(dependent.entity) && dependent.localId == updated.localId) break;
+                if (!ASSIGNMENT.equals(dependent.entity) || dependent.parentId != updated.localId
+                        || dependent.proposed == null) continue;
+                JsonObject snapshot = com.google.gson.JsonParser.parseString(dependent.proposed).getAsJsonObject();
+                for (String field : List.of("dateDebut", "dateFin")) snapshot.add(field, changes.get(field));
+                dependent.proposed = snapshot.toString();
+                operations.update(dependent);
+            }
+            OfflineOperation tail = operations.latest(user, RENTAL, old.localId);
+            if (tail == null || DELETE.equals(tail.action) || !rentals.hasSnapshot(old.localId)) return;
+            if (tail.sequence == updated.sequence) {
+                JsonObject visible = rentals.read(old.localId);
+                for (String field : List.of("dateDebut", "dateFin")) visible.add(field, changes.get(field));
+                updated.proposed = visible.toString();
+                operations.update(updated);
+                rentals.apply(updated);
+            }
+        }, rentalSaved(0, completed));
     }
 
     public void editRental(int id, Object request, Consumer<Boolean> completed) {

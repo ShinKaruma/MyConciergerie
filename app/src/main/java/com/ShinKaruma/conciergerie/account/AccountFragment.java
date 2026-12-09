@@ -216,7 +216,8 @@ public final class AccountFragment extends Fragment {
         run(api.updateProfile(fields), profile -> {
             if (profile != null && session.setCurrentUser(generation, profile) && binding != null) {
                 populate(profile);
-                status(R.string.account_profile_saved);
+                status(fields.has("email") && !fields.get("email").getAsString().equalsIgnoreCase(profile.getEmail())
+                        ? R.string.account_email_pending : R.string.account_profile_saved);
             }
         });
     }

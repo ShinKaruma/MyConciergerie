@@ -240,6 +240,39 @@ public class BusinessSyncRepositoryTest {
     }
 
     @Test
+    public void correctsAnOverlappingCreationWithoutLosingItsTenantOrDependentService() throws Exception {
+        refresh(this::fixture);
+        OfflineWrites writes = new OfflineWrites(context, sessions, generation);
+        var original = java.time.Instant.parse("2026-12-17T10:00:00Z");
+        assertTrue(queue(done -> writes.createRental(11, new com.ShinKaruma.conciergerie.adders.LocationCreateRequest(
+                11, original, original.plusSeconds(3600), "Fictif", "Camille", ""), done)));
+        var queue = database.offlineOperationDao();
+        var creation = queue.projections(8512).get(0);
+        var catalog = new com.google.gson.Gson().fromJson("{\"id\":1,\"nom\":\"Linge\",\"actif\":true,\"typeTarification\":\"UNITE\"}",
+                com.ShinKaruma.conciergerie.pojo.CatalogService.class);
+        assertTrue(queue(done -> writes.assignService(creation.localId, catalog, 1, done)));
+        creation.state = com.ShinKaruma.conciergerie.database.OfflineOperation.CONFLICT;
+        creation.failure = "rental_overlap";
+        creation.attempts = 1;
+        queue.update(creation);
+        var corrected = original.plusSeconds(7200);
+        assertTrue(queue(done -> writes.correctOverlappingCreation(creation.sequence,
+                new com.ShinKaruma.conciergerie.adders.LocationDates(corrected, corrected.plusSeconds(3600)), done)));
+
+        var entries = queue.projections(8512);
+        assertEquals(2, entries.size());
+        assertEquals(creation.sequence, entries.get(0).sequence);
+        assertNotEquals(creation.operationId, entries.get(0).operationId);
+        assertTrue(entries.get(0).payload.contains("Fictif"));
+        assertTrue(entries.get(0).payload.contains("12:00:00Z"));
+        assertEquals(Long.valueOf(creation.sequence), entries.get(1).parentOperation);
+        assertTrue(snapshot("location/" + creation.localId).contains("Linge"));
+        refresh(this::fixture);
+        assertTrue(snapshot("location/" + creation.localId).contains("Linge"));
+        assertTrue(snapshot("location/" + creation.localId).contains("12:00:00Z"));
+    }
+
+    @Test
     public void queuedRemovalSurvivesFreshServerSnapshot() throws Exception {
         refresh(this::fixture);
         OfflineWrites writes = new OfflineWrites(context, sessions, generation);

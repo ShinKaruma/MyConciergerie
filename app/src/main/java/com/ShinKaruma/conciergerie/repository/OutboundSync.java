@@ -172,14 +172,16 @@ public final class OutboundSync {
         if (status == 401 || status == 408 || status == 425 || status == 429 || status >= 500) {
             retry(operation, "http_" + status);
         } else {
-            operation.state = status == 409 || status == 404 || status == 412 ? CONFLICT : REJECTED;
-            operation.failure = "http_" + status;
+            operation.state = status == 409 || status == 412 ? CONFLICT : REJECTED;
+            operation.failure = status == 404 ? "target_unavailable" : "http_" + status;
             if (status == 409 && result.errorBody() != null) {
                 try {
                     var error = JsonParser.parseString(result.errorBody().string()).getAsJsonObject();
-                    if (error.has("code") && "stale_revision".equals(error.get("code").getAsString())) {
-                        operation.failure = "stale_revision";
+                    String code = error.has("code") ? error.get("code").getAsString() : "";
+                    if (List.of("stale_revision", "rental_overlap", "idempotency_key_reused").contains(code)) {
+                        operation.failure = code;
                         if (error.has("conflictId")) operation.conflictId = error.get("conflictId").getAsInt();
+                        if ("idempotency_key_reused".equals(code)) operation.state = REJECTED;
                     }
                 } catch (IOException | RuntimeException ignored) {
                     // A generic HTTP status is enough to preserve a failed operation.
