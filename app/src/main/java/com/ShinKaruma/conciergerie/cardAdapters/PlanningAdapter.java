@@ -81,7 +81,7 @@ public class PlanningAdapter extends RecyclerView.Adapter<PlanningAdapter.DayVie
                     ? eventView.getContext().getString(R.string.no_locataire_name)
                     : event.tenantName);
 
-            boolean canOpen = event.locationId > 0;
+            boolean canOpen = event.locationId != 0;
             eventView.setOnClickListener(canOpen ? v -> openLocation.accept(event.locationId) : null);
             eventView.setClickable(canOpen);
             eventView.setFocusable(canOpen);

@@ -100,7 +100,10 @@ public final class RentalReminderJobService extends JobService {
                 ZonedDateTime deliveryTime = ZonedDateTime.now(RentalReminderPlan.ZONE);
                 if (!deliveryTime.toLocalTime().isBefore(RentalReminderPlan.DELIVERY_TIME)) {
                     LocalDate today = deliveryTime.toLocalDate();
-                    RentalReminders.post(this, check.userId, today, RentalReminderPlan.dueOn(today, planning));
+                    if (revision != check.session.getWriteRevision()) planning = repository.readCachedPlanning();
+                    if (planning != null) {
+                        RentalReminders.post(this, check.userId, today, RentalReminderPlan.dueOn(today, planning));
+                    }
                 }
             }
         }

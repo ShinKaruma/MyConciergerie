@@ -20,6 +20,9 @@ import com.ShinKaruma.conciergerie.network.SessionManager;
 import com.ShinKaruma.conciergerie.repository.BusinessSyncRepository;
 
 import java.io.IOException;
+import com.ShinKaruma.conciergerie.pojo.User;
+import com.ShinKaruma.conciergerie.repository.OutboundSync;
+import retrofit2.Response;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -189,7 +192,7 @@ public final class BusinessSync {
         }
     }
 
-    private static final class Run implements Runnable, BusinessSyncRepository.Reader {
+    private static final class Run implements Runnable, BusinessSyncRepository.Reader, OutboundSync.Transport {
         final Context context;
         final SessionManager session;
         final long generation;
@@ -210,8 +213,20 @@ public final class BusinessSync {
             try {
                 checkActive();
                 APIInterface api = APIClient.createApi(context);
-                if (session.setCurrentUser(generation, read(api.getMe()))) {
-                    new BusinessSyncRepository(session, generation, api).refresh(this);
+                Response<User> verification = exchange(api.getMe());
+                if (verification.errorBody() != null) verification.errorBody().close();
+                if (verification.isSuccessful() && session.setCurrentUser(generation, verification.body())) {
+                    BusinessSyncRepository repository = new BusinessSyncRepository(session, generation, api);
+                    User user = verification.body();
+                    int agency = user.getConciergerie() == null ? 0 : user.getConciergerie().getId();
+                    repository.saveAccountScope(agency, "CONCIERGE".equals(user.getType()));
+                    if ("1".equals(verification.headers().get("X-Offline-Write-Version"))) {
+                        new OutboundSync(session, generation, api, agency).drain(this);
+                    }
+                    if ("1".equals(verification.headers().get("X-Offline-Write-Version"))) {
+                        repository.refreshConflicts(this);
+                    }
+                    repository.refresh(this);
                 }
             } catch (IOException | RuntimeException error) {
                 // Leave the last complete sync in Room after a temporary failure.
@@ -223,12 +238,25 @@ public final class BusinessSync {
 
         @Override
         public <T> T read(Call<T> call) throws IOException {
+            Response<T> response = exchange(call);
+            if (response.errorBody() != null) response.errorBody().close();
+            if (!response.isSuccessful() || response.body() == null) {
+                throw new IOException("Synchronization request failed: HTTP " + response.code());
+            }
+            return response.body();
+        }
+
+        @Override
+        public <T> Response<T> exchange(Call<T> call) throws IOException {
             current = call;
             try {
                 checkActive();
                 call.timeout().timeout(20, TimeUnit.SECONDS);
-                T response = BusinessSyncRepository.requireSuccess(call);
-                checkActive();
+                Response<T> response = call.execute();
+                if (cancelled || !session.isSessionActive(generation)) {
+                    if (response.errorBody() != null) response.errorBody().close();
+                    checkActive();
+                }
                 return response;
             } finally {
                 current = null;

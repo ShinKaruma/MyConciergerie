@@ -4,6 +4,7 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.Transformations;
 
 import com.ShinKaruma.conciergerie.database.AppDatabase;
+import com.ShinKaruma.conciergerie.database.OfflineOperation;
 import com.ShinKaruma.conciergerie.database.ScheduleSnapshot;
 import com.ShinKaruma.conciergerie.database.ScheduleSnapshotDao;
 import com.ShinKaruma.conciergerie.network.APIInterface;
@@ -17,6 +18,7 @@ import com.ShinKaruma.conciergerie.pojo.PlanningDay;
 import com.ShinKaruma.conciergerie.pojo.PlanningDaySummary;
 import com.ShinKaruma.conciergerie.pojo.Proprietaire;
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
 
 import java.io.IOException;
@@ -64,6 +66,10 @@ public final class BusinessSyncRepository {
     }
 
     public void refresh(Reader reader) throws IOException {
+        synchronized (session) {
+            if (!session.isSessionActive(generation)
+                    || database.offlineOperationDao().hasUncertainCreations(session.getCurrentUserId())) return;
+        }
         long revision = session.getWriteRevision();
         List<Appartement> apartments = readPages(api::getAppartementsPage, Appartement::getId, reader);
         AppartementRepository apartmentRepository = new AppartementRepository(session, generation, api);
@@ -123,8 +129,91 @@ public final class BusinessSyncRepository {
                 }
                 save(OWNERS, owners);
                 save(CATALOG, catalog);
+                restoreProjections();
                 save(LAST_SYNC, System.currentTimeMillis());
             });
+        }
+    }
+
+    private void restoreProjections() {
+        int user = session.getCurrentUserId();
+        var outbox = database.offlineOperationDao();
+        List<OfflineOperation> operations = outbox.projections(user);
+        Map<Integer, List<OfflineOperation>> apartmentGroups = new LinkedHashMap<>();
+        Map<Integer, List<OfflineOperation>> catalogGroups = new LinkedHashMap<>();
+        Map<Integer, List<OfflineOperation>> groups = new LinkedHashMap<>();
+        for (OfflineOperation operation : operations) {
+            if (OfflineWrites.CATALOG.equals(operation.entity)) {
+                catalogGroups.computeIfAbsent(operation.localId, key -> new ArrayList<>()).add(operation);
+            }
+            if (OfflineWrites.APARTMENT.equals(operation.entity)) {
+                apartmentGroups.computeIfAbsent(operation.localId, key -> new ArrayList<>()).add(operation);
+            }
+            if (OfflineWrites.RENTAL.equals(operation.entity) || OfflineWrites.ASSIGNMENT.equals(operation.entity)) {
+                int rentalId = OfflineWrites.RENTAL.equals(operation.entity) ? operation.localId : operation.parentId;
+                groups.computeIfAbsent(rentalId, key -> new ArrayList<>()).add(operation);
+            }
+        }
+        for (List<OfflineOperation> group : catalogGroups.values()) {
+            if (resolved(group)) {
+                clearProjections(outbox, group);
+                continue;
+            }
+            for (OfflineOperation operation : group) {
+                if (!OfflineOperation.ABANDONED.equals(operation.state)) OfflineWrites.applyCatalog(database, user, operation);
+            }
+        }
+        for (var entry : apartmentGroups.entrySet()) {
+            List<OfflineOperation> group = entry.getValue();
+            OfflineOperation last = group.stream().filter(operation -> !OfflineOperation.ABANDONED.equals(operation.state))
+                    .reduce((earlier, later) -> later).orElse(group.get(group.size() - 1));
+            if (resolved(group)) {
+                clearProjections(outbox, group);
+                continue;
+            }
+            if (last.localId < 0) {
+                Integer mapped = outbox.remoteId(user, OfflineWrites.APARTMENT, last.localId);
+                if (mapped != null) {
+                    var duplicate = database.appartementDao().findByServerId(user, mapped);
+                    if (duplicate != null) {
+                        database.appartementDao().deleteLocations(duplicate.id);
+                        database.appartementDao().delete(duplicate);
+                    }
+                }
+            }
+            OfflineWrites.applyApartment(database, user, last);
+        }
+        RentalProjection rentals = new RentalProjection(database, user);
+        for (var entry : groups.entrySet()) {
+            int rentalId = entry.getKey();
+            List<OfflineOperation> group = entry.getValue();
+            OfflineOperation last = group.stream().filter(operation -> !OfflineOperation.ABANDONED.equals(operation.state))
+                    .reduce((earlier, later) -> later).orElse(group.get(group.size() - 1));
+            if (resolved(group)) {
+                clearProjections(outbox, group);
+                continue;
+            }
+            if (rentalId < 0) {
+                Integer mapped = outbox.remoteId(user, OfflineWrites.RENTAL, rentalId);
+                if (mapped != null) rentals.remove(mapped);
+            }
+            rentals.apply(last);
+        }
+    }
+
+    private static boolean resolved(List<OfflineOperation> group) {
+        return group.stream().allMatch(operation -> OfflineOperation.CONFIRMED.equals(operation.state)
+                || OfflineOperation.ABANDONED.equals(operation.state));
+    }
+
+    private static void clearProjections(com.ShinKaruma.conciergerie.database.OfflineOperationDao outbox,
+                                         List<OfflineOperation> group) {
+        for (OfflineOperation operation : group) {
+            operation.projected = false;
+            operation.payload = "{}";
+            operation.original = null;
+            operation.proposed = null;
+            outbox.update(operation);
         }
     }
 
@@ -157,6 +246,77 @@ public final class BusinessSyncRepository {
         return observe(LAST_SYNC, Long.class);
     }
 
+    public void refreshConflicts(Reader reader) throws IOException {
+        List<JsonObject> rows = new ArrayList<>();
+        int cursor = 0;
+        while (true) {
+            JsonObject response = reader.read(api.getOfflineConflicts(cursor));
+            for (var item : response.getAsJsonArray("items")) rows.add(item.getAsJsonObject());
+            if (!response.has("next") || response.get("next").isJsonNull()) break;
+            int next = response.get("next").getAsInt();
+            if (next <= cursor) throw new IOException("Invalid conflict page");
+            cursor = next;
+        }
+        synchronized (session) {
+            if (!session.isSessionActive(generation)) return;
+            database.runInTransaction(() -> {
+                List<JsonObject> open = new ArrayList<>();
+                var queue = database.offlineOperationDao();
+                int user = session.getCurrentUserId();
+                for (JsonObject row : rows) {
+                    if (!row.get("resolved").getAsBoolean()) {
+                        open.add(row);
+                        continue;
+                    }
+                    var revision = row.get("resolvedRevision");
+                    OfflineOperation local = queue.forConflict(user, row.get("id").getAsInt());
+                    if (local != null && revision != null && !revision.isJsonNull()) {
+                        local.state = OfflineOperation.CONFIRMED;
+                        local.remoteId = row.get("entityId").getAsInt();
+                        local.remoteRevision = revision.getAsInt();
+                        local.failure = null;
+                        queue.update(local);
+                    }
+                }
+                save("offline_conflicts", open);
+            });
+        }
+    }
+
+    public LiveData<List<JsonObject>> observeServerConflicts() {
+        return observe("offline_conflicts", new TypeToken<List<JsonObject>>() {}.getType());
+    }
+
+    public LiveData<Appartement> observeApartment(int id) {
+        if (id > 0) return observe("apartment/" + id, Appartement.class);
+        return Transformations.switchMap(database.offlineOperationDao().observeReconciled(
+                session.getCurrentUserId(), OfflineWrites.APARTMENT, id), resolved ->
+                observe("apartment/" + (resolved == null ? id : resolved), Appartement.class));
+    }
+
+    public LiveData<Boolean> observeConcierge() {
+        return observe("account_concierge", Boolean.class);
+    }
+
+    public void saveAccountScope(int agency, boolean concierge) {
+        if (agency <= 0) return;
+        synchronized (session) {
+            if (!session.isSessionActive(generation)) return;
+            database.runInTransaction(() -> {
+                int user = session.getCurrentUserId();
+                ScheduleSnapshot previous = snapshots.find("offline_agency");
+                if (previous != null && !previous.payload.equals(Integer.toString(agency))) {
+                    database.offlineOperationDao().quarantineOtherAgencies(user, agency);
+                    database.offlineOperationDao().clearOtherProjections(user, agency);
+                    database.appartementDao().replaceForUser(user, List.of());
+                    snapshots.deleteMatching("%");
+                }
+                save("account_concierge", concierge);
+                save("offline_agency", agency);
+            });
+        }
+    }
+
     public LiveData<List<CatalogService>> observeCatalog() {
         return observe(CATALOG, CATALOG_TYPE);
     }
@@ -166,15 +326,10 @@ public final class BusinessSyncRepository {
     }
 
     public LiveData<LocationDetail> observeLocation(int id) {
-        return observe(LOCATION_PREFIX + id, LocationDetail.class);
-    }
-
-    public void saveLocation(int id, LocationDetail location) {
-        if (location == null) {
-            snapshots.deleteMatching(LOCATION_PREFIX + id);
-        } else if (validLocation(location, id)) {
-            save(LOCATION_PREFIX + id, location);
-        }
+        if (id > 0) return observe(LOCATION_PREFIX + id, LocationDetail.class);
+        return Transformations.switchMap(database.offlineOperationDao().observeReconciled(
+                session.getCurrentUserId(), OfflineWrites.RENTAL, id), resolved ->
+                observe(LOCATION_PREFIX + (resolved == null ? id : resolved), LocationDetail.class));
     }
 
     private static boolean validLocation(LocationDetail location, int id) {

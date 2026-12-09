@@ -44,8 +44,8 @@ public class LocationAdapter extends RecyclerView.Adapter<LocationAdapter.Locati
         LocationEntity location = locations.get(position);
         showTenant(holder.tvLocataire, location);
         holder.tvDates.setText(formatDates(location));
-        holder.itemView.setOnClickListener(location.serverId > 0 ? v -> openLocation.accept(location.serverId) : null);
-        holder.itemView.setClickable(location.serverId > 0);
+        holder.itemView.setOnClickListener(location.serverId != 0 ? v -> openLocation.accept(location.serverId) : null);
+        holder.itemView.setClickable(location.serverId != 0);
 
         Date now = new Date();
         if (location.isActiveAt(now)) {

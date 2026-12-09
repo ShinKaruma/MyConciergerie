@@ -6,6 +6,11 @@ import java.util.List;
 
 public final class LocationDetail {
     private int id;
+    private int revision;
+
+    public int getRevision() {
+        return revision;
+    }
     private Date dateDebut;
     private Date dateFin;
     private AppartementLabel appartement;
@@ -22,6 +27,10 @@ public final class LocationDetail {
 
     public Date getDateFin() {
         return dateFin;
+    }
+
+    public int getAppartementId() {
+        return appartement == null ? 0 : appartement.id;
     }
 
     public String getAppartementNom() {
@@ -45,6 +54,7 @@ public final class LocationDetail {
     }
 
     private static final class AppartementLabel {
+        private int id;
         private String nom;
     }
 }

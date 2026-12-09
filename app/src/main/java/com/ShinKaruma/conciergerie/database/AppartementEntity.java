@@ -20,6 +20,7 @@ public class AppartementEntity {
 
     public String address;
     public String ownerName;
+    public String ownerColor;
 
     @ColumnInfo(defaultValue = "0")
     public int kitsAvailable;

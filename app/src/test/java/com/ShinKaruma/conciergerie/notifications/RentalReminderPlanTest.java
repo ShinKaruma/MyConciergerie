@@ -43,6 +43,19 @@ public final class RentalReminderPlanTest {
         assertEquals(LocalDate.of(2026, 3, 31), reminders.get(0).date.toLocalDate());
     }
 
+    @Test
+    public void localAndReconciledRentalShareTheSameReminderIdentity() {
+        LocalDate today = LocalDate.of(2026, 12, 8);
+        var local = event(-3, "ARRIVEE", "2026-12-09T09:00:00+01:00", 2);
+        var remote = event(411, "ARRIVEE", "2026-12-09T09:00:00+01:00", 2);
+        remote.reminderIdentity = -3;
+        var reminders = RentalReminderPlan.dueOn(today, List.of(
+                new PlanningDaySummary("2026-12-09", List.of(local, remote))));
+        assertEquals(1, reminders.size());
+        assertTrue(reminders.get(0).key.startsWith("-3:"));
+        assertTrue(RentalReminderPlan.dueOn(today, List.of()).isEmpty());
+    }
+
     private static PlanningDaySummary.Event event(int id, String type, String timestamp, Integer count) {
         long millis = OffsetDateTime.parse(timestamp).toInstant().toEpochMilli();
         return new PlanningDaySummary.Event(id, type, "Test apartment", null, "5 Test street", millis, count);

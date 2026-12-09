@@ -6,6 +6,11 @@ public final class LocationServiceSummary implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private int id;
+    private int revision;
+
+    public int getRevision() {
+        return revision;
+    }
     private int quantite;
     private String nomServiceApplique;
     private String statut;

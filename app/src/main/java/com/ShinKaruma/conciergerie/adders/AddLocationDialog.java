@@ -17,9 +17,9 @@ import androidx.fragment.app.FragmentManager;
 
 import com.ShinKaruma.conciergerie.R;
 import com.ShinKaruma.conciergerie.database.AppartementEntity;
-import com.ShinKaruma.conciergerie.network.APIClient;
+
 import com.ShinKaruma.conciergerie.network.SessionManager;
-import com.ShinKaruma.conciergerie.pojo.LocationDetail;
+
 import com.ShinKaruma.conciergerie.sync.BusinessSync;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
@@ -30,9 +30,7 @@ import java.time.format.FormatStyle;
 import java.util.ArrayList;
 import java.util.List;
 
-import retrofit2.Call;
-import retrofit2.Callback;
-import retrofit2.Response;
+import com.ShinKaruma.conciergerie.repository.OfflineWrites;
 
 public final class AddLocationDialog extends DialogFragment {
     private static final String TAG = "add_location";
@@ -49,7 +47,7 @@ public final class AddLocationDialog extends DialogFragment {
     private ZonedDateTime arrival;
     private ZonedDateTime departure;
     private int chosenApartment;
-    private Call<LocationDetail> pending;
+    private boolean saving;
 
     public static void open(FragmentManager manager) {
         if (manager.findFragmentByTag(TAG) == null) new AddLocationDialog().show(manager, TAG);
@@ -123,11 +121,11 @@ public final class AddLocationDialog extends DialogFragment {
         status.setVisibility(choices.isEmpty() ? View.VISIBLE : View.GONE);
         if (choices.isEmpty()) status.setText(R.string.add_location_no_apartment);
         ((AlertDialog) getDialog()).getButton(AlertDialog.BUTTON_POSITIVE)
-                .setEnabled(!choices.isEmpty() && pending == null);
+                .setEnabled(!choices.isEmpty() && !saving);
     }
 
     private void submit(AlertDialog dialog) {
-        if (pending != null || !sessions.isSessionActive(generation)) return;
+        if (saving || !sessions.isSessionActive(generation)) return;
         ApartmentChoice apartment = (ApartmentChoice) apartmentPicker.getSelectedItem();
         if (apartment == null) {
             showStatus(R.string.add_location_no_apartment);
@@ -137,49 +135,23 @@ public final class AddLocationDialog extends DialogFragment {
             showStatus(R.string.add_location_invalid_dates);
             return;
         }
-        if (!BusinessSync.isOnline(requireContext())) {
-            showStatus(R.string.add_location_network_error);
-            return;
-        }
+        saving = true;
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
         status.setVisibility(View.GONE);
-        Call<LocationDetail> call = APIClient.createApi(requireContext()).createLocation(new LocationCreateRequest(
+        LocationCreateRequest request = new LocationCreateRequest(
                 apartment.id(), arrival.toInstant(), departure.toInstant(),
-                name.getText().toString(), firstName.getText().toString(), phone.getText().toString()));
-        pending = call;
-        call.enqueue(new Callback<>() {
-            @Override
-            public void onResponse(@NonNull Call<LocationDetail> request, @NonNull Response<LocationDetail> response) {
-                if (!isCurrent(request)) return;
-                if (response.isSuccessful()) {
-                    BusinessSync.requestAfterWrite(requireContext());
-                    Toast.makeText(requireContext(), R.string.add_location_success, Toast.LENGTH_SHORT).show();
-                    dismiss();
-                    return;
-                }
-                if (response.errorBody() != null) response.errorBody().close();
-                showStatus(switch (response.code()) {
-                    case 409 -> R.string.add_location_overlap;
-                    case 401, 403, 404 -> R.string.add_location_access_error;
-                    case 400, 422 -> R.string.add_location_invalid_data;
-                    default -> R.string.error_api_access;
-                });
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(apartmentPicker.getCount() > 0);
-            }
-
-            @Override
-            public void onFailure(@NonNull Call<LocationDetail> request, @NonNull Throwable error) {
-                if (!isCurrent(request)) return;
-                showStatus(R.string.add_location_network_error);
+                name.getText().toString(), firstName.getText().toString(), phone.getText().toString());
+        new OfflineWrites(requireContext(), sessions, generation).createRental(apartment.id(), request, saved -> {
+            saving = false;
+            if (!isAdded() || getDialog() != dialog || !sessions.isSessionActive(generation)) return;
+            if (saved) {
+                Toast.makeText(requireContext(), R.string.sync_saved_locally, Toast.LENGTH_SHORT).show();
+                dismiss();
+            } else {
+                showStatus(R.string.sync_could_not_save);
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(apartmentPicker.getCount() > 0);
             }
         });
-    }
-
-    private boolean isCurrent(Call<?> call) {
-        if (pending != call) return false;
-        pending = null;
-        return isAdded() && getDialog() != null && sessions.isSessionActive(generation);
     }
 
     private void showStatus(int message) {
@@ -206,12 +178,6 @@ public final class AddLocationDialog extends DialogFragment {
         out.putInt("apartment", apartment == null ? chosenApartment : apartment.id());
     }
 
-    @Override
-    public void onDestroyView() {
-        if (pending != null) pending.cancel();
-        pending = null;
-        super.onDestroyView();
-    }
 
     private record ApartmentChoice(int id, String name, String address) {
         @NonNull

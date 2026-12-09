@@ -55,6 +55,31 @@ public final class RentalReminders {
         }
     }
 
+    public static void onRentalChanged(Context context, int reminderId) {
+        SessionManager session = SessionManager.getInstance(context);
+        synchronized (session) {
+            Integer userId = session.getCurrentUserId();
+            if (userId == null || !canNotify(context)) return;
+            if (reminderId != 0) {
+                NotificationManager manager = context.getSystemService(NotificationManager.class);
+                String identity = reminderId + ":";
+                String prefix = NOTIFICATION_TAG + identity;
+                SharedPreferences receipts = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
+                String sentKey = "account_" + userId + "_sent";
+                Set<String> sent = new HashSet<>(receipts.getStringSet(sentKey, java.util.Collections.emptySet()));
+                if (sent.removeIf(key -> key.startsWith(identity))) {
+                    receipts.edit().putStringSet(sentKey, sent).apply();
+                }
+                for (StatusBarNotification notification : manager.getActiveNotifications()) {
+                    if (notification.getTag() != null && notification.getTag().startsWith(prefix)) {
+                        manager.cancel(notification.getTag(), notification.getId());
+                    }
+                }
+            }
+            schedule(context, userId, ZonedDateTime.now(RentalReminderPlan.ZONE).toLocalDate());
+        }
+    }
+
     static void schedule(Context context, int userId, LocalDate day) {
         ZonedDateTime now = ZonedDateTime.now(RentalReminderPlan.ZONE);
         ZonedDateTime target = day.atTime(RentalReminderPlan.DELIVERY_TIME).atZone(RentalReminderPlan.ZONE);
@@ -117,13 +142,15 @@ public final class RentalReminders {
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent tap = PendingIntent.getActivity(context, JOB_ID, open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Set<String> active = new HashSet<>();
+        for (StatusBarNotification notification : manager.getActiveNotifications()) active.add(notification.getTag());
         for (RentalReminderPlan.Reminder reminder : due) {
-            if (!sent.add(reminder.key)) {
-                continue;
-            }
+            String tag = NOTIFICATION_TAG + reminder.key;
+            boolean firstDelivery = sent.add(reminder.key);
+            if (!firstDelivery && !active.contains(tag)) continue;
 
             try {
-                manager.notify(NOTIFICATION_TAG + reminder.key, 0, build(context, tap, reminder));
+                manager.notify(tag, 0, build(context, tap, reminder));
             } catch (SecurityException error) {
                 // Android may revoke permission after the initial check.
                 return;

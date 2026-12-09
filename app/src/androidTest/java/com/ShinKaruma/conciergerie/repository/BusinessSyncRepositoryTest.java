@@ -50,6 +50,7 @@ public class BusinessSyncRepositoryTest {
         sessions = SessionManager.getInstance(context);
         generation = signIn(8512);
         database = sessions.getDatabase(generation);
+        database.scheduleSnapshotDao().save(new com.ShinKaruma.conciergerie.database.ScheduleSnapshot("offline_agency", "17"));
     }
 
     @After
@@ -138,6 +139,132 @@ public class BusinessSyncRepositoryTest {
         assertNull(scheduler.getPendingJob(job.getId()));
     }
 
+    @Test
+    public void persistsRentalAndCausalEditsAcrossLogoutAndLostResponse() throws Exception {
+        refresh(this::fixture);
+        OfflineWrites writes = new OfflineWrites(context, sessions, generation);
+        java.time.Instant date = java.time.Instant.parse("2026-12-17T10:00:00Z");
+        assertTrue(queue(done -> writes.createRental(11,
+                new com.ShinKaruma.conciergerie.adders.LocationCreateRequest(
+                        11, date, date.plusSeconds(3600), "Fictif", "", ""), done)));
+        var outbox = database.offlineOperationDao();
+        var creation = outbox.projections(8512).get(0);
+        int local = creation.localId;
+        assertTrue(local < 0);
+        assertTrue(snapshot("location/" + local).contains("Fictif"));
+        assertTrue(snapshot("planning").contains(Integer.toString(local)));
+
+        assertTrue(queue(done -> writes.editRental(local,
+                new com.ShinKaruma.conciergerie.adders.LocationDates(date, date.plusSeconds(7200)), done)));
+        assertFalse(queue(done -> writes.createRental(9876, new com.ShinKaruma.conciergerie.adders.LocationCreateRequest(
+                9876, date, date.plusSeconds(3600), "", "", ""), done)));
+        assertEquals(2, outbox.projections(8512).size());
+        refresh(this::fixture);
+        assertTrue(snapshot("location/" + local).contains("12:00:00Z"));
+        assertTrue(snapshot("calendar").contains(Integer.toString(local)));
+
+        sessions.clear();
+        long other = signIn(8513);
+        assertTrue(sessions.getDatabase(other).offlineOperationDao().projections(8513).isEmpty());
+        generation = signIn(8512);
+        database = sessions.getDatabase(generation);
+        outbox = database.offlineOperationDao();
+        assertEquals(creation.operationId, outbox.projections(8512).get(0).operationId);
+        assertNotNull(snapshot("location/" + local));
+
+        APIInterface api = new Retrofit.Builder().baseUrl("https://sync.test/api/")
+                .addConverterFactory(GsonConverterFactory.create()).build().create(APIInterface.class);
+        OutboundSync sync = new OutboundSync(sessions, generation, api, 17);
+        var sending = outbox.projections(8512).get(0);
+        sending.state = com.ShinKaruma.conciergerie.database.OfflineOperation.SENDING;
+        outbox.update(sending);
+        List<String> sent = new ArrayList<>();
+        sync.drain(new OutboundSync.Transport() {
+            @Override
+            @SuppressWarnings("unchecked")
+            public <T> retrofit2.Response<T> exchange(retrofit2.Call<T> call) {
+                sent.add(call.request().url().encodedPath());
+                if (sent.size() == 1) {
+                    assertEquals(creation.operationId, call.request().header("Idempotency-Key"));
+                } else {
+                    assertEquals("1", call.request().header("X-Base-Revision"));
+                }
+                var receipt = new com.google.gson.JsonObject();
+                receipt.addProperty("id", 411);
+                receipt.addProperty("revision", sent.size());
+                return (retrofit2.Response<T>) retrofit2.Response.success(receipt,
+                        okhttp3.Headers.of("Idempotency-Replayed", sent.size() == 1 ? "true" : "false"));
+            }
+        });
+        assertEquals(List.of("/api/locations", "/api/locations/411"), sent);
+        assertEquals(Integer.valueOf(411), outbox.remoteId(8512, "locations", local));
+    }
+
+    @Test
+    public void aFailedProjectionRollsBackItsQueueEntryAndAnExpiredSessionCannotWrite() throws Exception {
+        refresh(this::fixture);
+        OfflineWrites writes = new OfflineWrites(context, sessions, generation);
+        var date = java.time.Instant.parse("2026-12-17T10:00:00Z");
+        var request = new com.ShinKaruma.conciergerie.adders.LocationCreateRequest(
+                11, date, date.plusSeconds(3600), "", "", "");
+        database.scheduleSnapshotDao().save(new com.ShinKaruma.conciergerie.database.ScheduleSnapshot("planning", "{"));
+        assertFalse(queue(done -> writes.createRental(11, request, done)));
+        assertTrue(database.offlineOperationDao().projections(8512).isEmpty());
+        assertEquals(1, database.locationDao().findForAppartement(
+                database.appartementDao().findByServerId(8512, 11).id).size());
+
+        refresh(this::fixture);
+        var anchor = SessionManager.class.getDeclaredField("offlineAnchor");
+        anchor.setAccessible(true);
+        anchor.set(sessions, null);
+        assertTrue(sessions.requiresOnlineVerification());
+        assertFalse(queue(done -> writes.createRental(11, request, done)));
+        assertTrue(database.offlineOperationDao().projections(8512).isEmpty());
+    }
+
+    @Test
+    public void deletingAnUnsentRentalCancelsItsCreationAndEdits() throws Exception {
+        refresh(this::fixture);
+        OfflineWrites writes = new OfflineWrites(context, sessions, generation);
+        var date = java.time.Instant.parse("2026-12-17T10:00:00Z");
+        assertTrue(queue(done -> writes.createRental(11, new com.ShinKaruma.conciergerie.adders.LocationCreateRequest(
+                11, date, date.plusSeconds(3600), "", "", ""), done)));
+        int local = database.offlineOperationDao().projections(8512).get(0).localId;
+        assertTrue(queue(done -> writes.editRental(local,
+                new com.ShinKaruma.conciergerie.adders.LocationDates(date, date.plusSeconds(7200)), done)));
+        assertTrue(queue(done -> writes.deleteRental(local, done)));
+        assertTrue(database.offlineOperationDao().projections(8512).isEmpty());
+        assertTrue(database.offlineOperationDao().ready(8512, 17, Long.MAX_VALUE).isEmpty());
+        assertNull(database.scheduleSnapshotDao().find("location/" + local));
+        assertEquals("[]", snapshot("calendar"));
+    }
+
+    @Test
+    public void queuedRemovalSurvivesFreshServerSnapshot() throws Exception {
+        refresh(this::fixture);
+        OfflineWrites writes = new OfflineWrites(context, sessions, generation);
+        assertTrue(queue(done -> writes.deleteRental(101, done)));
+        assertNull(database.scheduleSnapshotDao().find("location/101"));
+        refresh(this::fixture);
+        assertNull(database.scheduleSnapshotDao().find("location/101"));
+        assertTrue(database.locationDao().findForAppartement(
+                database.appartementDao().findByServerId(8512, 11).id).isEmpty());
+        var delete = database.offlineOperationDao().projections(8512).get(0);
+        assertEquals(1, delete.baseRevision);
+        assertEquals("DELETE", delete.action);
+    }
+
+    private static boolean queue(java.util.function.Consumer<java.util.function.Consumer<Boolean>> action)
+            throws InterruptedException {
+        var complete = new java.util.concurrent.CountDownLatch(1);
+        var result = new java.util.concurrent.atomic.AtomicBoolean();
+        action.accept(saved -> {
+            result.set(saved);
+            complete.countDown();
+        });
+        assertTrue(complete.await(10, TimeUnit.SECONDS));
+        return result.get();
+    }
     private long signIn(int id) {
         long current = sessions.beginLogin();
         assertTrue(sessions.completeLogin(current, new TokenPair("fixture", "fixture")));
@@ -179,8 +306,8 @@ public class BusinessSyncRepositoryTest {
                     : "2".equals(page) ? "[{\"id\":12,\"nom\":\"Test B\"}]" : "[]";
             case "/api/appartements/11" -> "{\"id\":11,\"nom\":\"Test A\",\"locations\":[{\"id\":101," + LOCATION_DATES + "}]}";
             case "/api/appartements/12" -> "{\"id\":12,\"nom\":\"Test B\",\"locations\":[]}";
-            case "/api/locations/101" -> "{\"id\":101," + LOCATION_DATES
-                    + ",\"appartement\":{\"nom\":\"Test A\"},\"locataire\":{\"nom\":\"Fictif\",\"prenom\":\"Test\"},"
+            case "/api/locations/101" -> "{\"id\":101,\"revision\":1," + LOCATION_DATES
+                    + ",\"appartement\":{\"id\":11,\"nom\":\"Test A\"},\"locataire\":{\"nom\":\"Fictif\",\"prenom\":\"Test\"},"
                     + "\"services\":[{\"id\":1,\"nomServiceApplique\":\"Linge\",\"quantite\":1,\"statut\":\"PREVUE\"}]}";
             case "/api/proprietaires" -> "1".equals(page) ? "[{\"id\":123}]" : "2".equals(page) ? "[{\"id\":124}]" : "[]";
             case "/api/services" -> "1".equals(page) ? "[{\"id\":1,\"nom\":\"Linge\",\"actif\":true}]"

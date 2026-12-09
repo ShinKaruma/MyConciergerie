@@ -14,31 +14,26 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.DialogFragment;
 
 import com.ShinKaruma.conciergerie.R;
-import com.ShinKaruma.conciergerie.adders.LocationServiceRequest;
+import com.ShinKaruma.conciergerie.repository.OfflineWrites;
+import com.ShinKaruma.conciergerie.repository.BusinessSyncRepository;
+import com.ShinKaruma.conciergerie.sync.BusinessSync;
 import com.ShinKaruma.conciergerie.network.APIClient;
 import com.ShinKaruma.conciergerie.network.APIInterface;
 import com.ShinKaruma.conciergerie.network.SessionManager;
 import com.ShinKaruma.conciergerie.pojo.CatalogService;
-import com.ShinKaruma.conciergerie.pojo.LocationServiceSummary;
-import com.ShinKaruma.conciergerie.services.CatalogLoader;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.List;
 
-import retrofit2.Call;
-import retrofit2.Callback;
-import retrofit2.Response;
 
 public final class AddLocationServiceDialog extends DialogFragment {
     static final String RESULT = "location_service_added";
-    private static final String SERVICE = "service";
     private static final String LOCATION_ID = "location_id";
 
     private Spinner selector;
     private EditText quantity;
     private TextView status;
-    private CatalogLoader catalog;
-    private Call<LocationServiceSummary> addCall;
+    private boolean saving;
     private APIInterface api;
     private SessionManager session;
     private long generation;
@@ -49,11 +44,6 @@ public final class AddLocationServiceDialog extends DialogFragment {
         args.putInt(LOCATION_ID, locationId);
         dialog.setArguments(args);
         return dialog;
-    }
-
-    @SuppressWarnings("deprecation")
-    static LocationServiceSummary readService(Bundle result) {
-        return (LocationServiceSummary) result.getSerializable(SERVICE);
     }
 
     @NonNull
@@ -79,15 +69,14 @@ public final class AddLocationServiceDialog extends DialogFragment {
         super.onStart();
         AlertDialog dialog = (AlertDialog) requireDialog();
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> submit());
-        if (catalog == null) {
-            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setEnabled(false);
-            catalog = new CatalogLoader(api, session);
-            catalog.load(services -> {
-                if (isAdded() && getDialog() != null) {
-                    showServices(services);
-                }
-            });
-        }
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setEnabled(false);
+        if (!session.isSessionActive(generation)) return;
+        new BusinessSyncRepository(session, generation, api).observeCatalog().observe(this, services -> {
+            if (isAdded() && getDialog() != null && !saving) {
+                showServices(services == null ? null : services.stream().filter(CatalogService::isActif).collect(java.util.stream.Collectors.toList()));
+            }
+        });
+        BusinessSync.request(requireContext());
     }
 
     private void showServices(List<CatalogService> activeServices) {
@@ -110,7 +99,7 @@ public final class AddLocationServiceDialog extends DialogFragment {
 
     private void submit() {
         CatalogService service = (CatalogService) selector.getSelectedItem();
-        if (service == null || addCall != null || !session.isGenerationCurrent(generation)) {
+        if (service == null || saving || !session.isGenerationCurrent(generation)) {
             return;
         }
         int count;
@@ -130,55 +119,26 @@ public final class AddLocationServiceDialog extends DialogFragment {
         setCancelable(false);
         status.setText(R.string.location_service_adding);
         status.setVisibility(View.VISIBLE);
-        addCall = api.addLocationService(new LocationServiceRequest(
-                requireArguments().getInt(LOCATION_ID), service.getId(), count));
-        addCall.enqueue(new Callback<LocationServiceSummary>() {
-            @Override
-            public void onResponse(Call<LocationServiceSummary> call, Response<LocationServiceSummary> response) {
-                if (!isCurrent(call)) {
-                    return;
-                }
-                if (response.isSuccessful() && response.body() != null) {
-                    Bundle result = new Bundle();
-                    result.putSerializable(SERVICE, response.body());
-                    getParentFragmentManager().setFragmentResult(RESULT, result);
-                    dismiss();
-                } else {
-                    showAddError();
-                }
-            }
-
-            @Override
-            public void onFailure(Call<LocationServiceSummary> call, Throwable error) {
-                if (isCurrent(call)) {
-                    showAddError();
-                }
-            }
-        });
+        saving = true;
+        new OfflineWrites(requireContext(), session, generation).assignService(
+                requireArguments().getInt(LOCATION_ID), service, count, saved -> {
+                    if (!isAdded() || getDialog() != dialog || !session.isSessionActive(generation)) return;
+                    if (saved) {
+                        android.widget.Toast.makeText(requireContext(), R.string.sync_saved_locally,
+                                android.widget.Toast.LENGTH_SHORT).show();
+                        dismiss();
+                    } else {
+                        showAddError();
+                    }
+                });
     }
-
     private void showAddError() {
-        addCall = null;
+        saving = false;
         AlertDialog dialog = (AlertDialog) requireDialog();
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setEnabled(true);
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setEnabled(true);
         setCancelable(true);
-        status.setText(R.string.error_api_access);
+        status.setText(R.string.sync_could_not_save);
     }
 
-    private boolean isCurrent(Call<?> call) {
-        Dialog dialog = getDialog();
-        return isAdded() && dialog != null && dialog.isShowing() && !call.isCanceled()
-                && session.isGenerationCurrent(generation);
-    }
-
-    @Override
-    public void onDestroyView() {
-        if (catalog != null) {
-            catalog.cancel();
-            catalog = null;
-        }
-        // Let an already submitted write finish if the host view is recreated.
-        super.onDestroyView();
-    }
 }

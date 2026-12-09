@@ -18,7 +18,6 @@ import com.ShinKaruma.conciergerie.R;
 import com.ShinKaruma.conciergerie.network.APIClient;
 import com.ShinKaruma.conciergerie.network.APIInterface;
 import com.ShinKaruma.conciergerie.network.SessionManager;
-import com.ShinKaruma.conciergerie.pojo.Appartement;
 import com.ShinKaruma.conciergerie.pojo.Proprietaire;
 import com.ShinKaruma.conciergerie.pojo.User;
 import com.ShinKaruma.conciergerie.repository.BusinessSyncRepository;
@@ -42,7 +41,7 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
     private Spinner owners;
     private Button submit;
     private Call<?> load;
-    private Call<?> save;
+    private boolean cachedDetails;
     private boolean cachedOwners;
 
     @Override
@@ -71,21 +70,17 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
 
         apartmentId = getIntent().getIntExtra(EXTRA_APPARTEMENT_ID, 0);
         int selectedOwner = savedInstanceState == null ? 0 : savedInstanceState.getInt(STATE_OWNER);
-        if (apartmentId <= 0) {
+        if (apartmentId == 0) {
             loadOwners(null, selectedOwner);
             return;
         }
         setTitle(R.string.edit_apartment_title);
         toolbar.setTitle(R.string.edit_apartment_title);
         submit.setText(R.string.detail_save);
-        Call<Appartement> request = api.getAppartementById(apartmentId);
-        load = request;
-        request.enqueue(result(response -> {
-            Appartement apartment = response.body();
-            if (!response.isSuccessful() || apartment == null) {
-                showError();
-                return;
-            }
+        if (!session.isSessionActive(generation)) return;
+        new BusinessSyncRepository(session, generation, api).observeApartment(apartmentId).observe(this, apartment -> {
+            if (apartment == null || cachedDetails || !session.isSessionActive(generation)) return;
+            cachedDetails = true;
             kits = apartment.getNbKitsDispo();
             if (savedInstanceState == null) {
                 field(R.id.txtAppartmentName).setText(apartment.getNom());
@@ -95,9 +90,9 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
                 field(R.id.txtDoorCode).setText(apartment.getCodePorte());
             }
             loadOwners(apartment.getProprietaire(), selectedOwner);
-        }));
+        });
+        com.ShinKaruma.conciergerie.sync.BusinessSync.request(this);
     }
-
     private void loadOwners(Proprietaire originalOwner, int selectedOwner) {
         if (session.isSessionActive(generation)) {
             new BusinessSyncRepository(session, generation, api).observeOwners().observe(this, owners -> {
@@ -165,23 +160,19 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
         AppartementCreateDTO dto = new AppartementCreateDTO(owner, value(name), value(address),
                 value(number), value(field(R.id.txtKeyCode)), value(field(R.id.txtDoorCode)), kits);
         submit.setEnabled(false);
-        if (apartmentId > 0) {
-            send(api.updateAppartement(apartmentId, dto));
-        } else {
-            send(api.createAppartement(dto));
-        }
-    }
-
-    private <T> void send(Call<T> request) {
-        save = request;
-        request.enqueue(result(response -> {
-            if (response.isSuccessful()) {
-                setResult(RESULT_OK);
-                finish();
-            } else {
-                showError();
-            }
-        }));
+        if (!session.isSessionActive(generation)) return;
+        new com.ShinKaruma.conciergerie.repository.OfflineWrites(this, session, generation)
+                .saveApartment(apartmentId, dto, owner, saved -> {
+                    if (isFinishing() || isDestroyed() || !session.isSessionActive(generation)) return;
+                    if (saved) {
+                        Toast.makeText(this, R.string.sync_saved_locally, Toast.LENGTH_SHORT).show();
+                        setResult(RESULT_OK);
+                        finish();
+                    } else {
+                        submit.setEnabled(true);
+                        Toast.makeText(this, R.string.sync_could_not_save, Toast.LENGTH_LONG).show();
+                    }
+                });
     }
 
     private <T> Callback<T> result(Consumer<Response<T>> success) {
@@ -207,9 +198,6 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
     }
 
     private void showError() {
-        if (save != null) {
-            submit.setEnabled(true);
-        }
         Toast.makeText(this, R.string.error_api_access, Toast.LENGTH_LONG).show();
     }
 
