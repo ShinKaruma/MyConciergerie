@@ -42,6 +42,49 @@ public class LoginFragment extends Fragment {
 
         Button btnLogin = view.findViewById(R.id.btnLogin);
         btnLogin.setOnClickListener(v -> login());
+        view.findViewById(R.id.accountLinkHelp).setOnClickListener(v ->
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                        .setTitle(R.string.account_links)
+                        .setItems(new CharSequence[]{getString(R.string.account_link_verify), getString(R.string.account_link_reset)},
+                                (dialog, index) -> requestLink(view, index == 0 ? "verify" : "reset"))
+                        .show());
+    }
+
+    private void requestLink(View view, String purpose) {
+        TextView email = view.findViewById(R.id.pEmail);
+        String address = email.getText().toString().trim();
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(address).matches()) {
+            email.setError(getString(R.string.account_invalid_email));
+            return;
+        }
+        com.google.gson.JsonObject data = new com.google.gson.JsonObject();
+        data.addProperty("email", address);
+        AuthApiClient.getInstance().requestLink(purpose, data).enqueue(new Callback<>() {
+            @Override
+            public void onResponse(Call<Void> call, Response<Void> response) {
+                if (response.errorBody() != null) response.errorBody().close();
+                showLinkStatus(view, response.isSuccessful());
+            }
+
+            @Override
+            public void onFailure(Call<Void> call, Throwable error) {
+                showLinkStatus(view, false);
+            }
+        });
+    }
+
+    private void showLinkStatus(View view, boolean accepted) {
+        if (getView() != view) return;
+        ((TextView) view.findViewById(R.id.lblError)).setText(
+                accepted ? R.string.account_link_sent : R.string.error_api_access);
+    }
+
+    private static boolean needsVerification(Response<?> response) {
+        try (okhttp3.ResponseBody body = response.errorBody()) {
+            return body != null && body.string().contains("EMAIL_VERIFICATION_REQUIRED");
+        } catch (java.io.IOException ignored) {
+            return false;
+        }
     }
 
     private void login(){
@@ -79,7 +122,7 @@ public class LoginFragment extends Fragment {
                 } else {
                     sessionManager.cancelLogin(generation);
                     TextView lblError = requireView().findViewById(R.id.lblError);
-                    lblError.setText(getString(R.string.error_api_access));
+                    lblError.setText(needsVerification(response) ? R.string.account_verify_first : R.string.error_api_access);
                 }
             }
 

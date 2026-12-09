@@ -6,7 +6,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
-import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -21,7 +20,6 @@ import com.ShinKaruma.conciergerie.network.AuthApiClient;
 import com.ShinKaruma.conciergerie.network.ConciergeRegister;
 
 import com.ShinKaruma.conciergerie.network.ProprietaireRegister;
-import com.ShinKaruma.conciergerie.pojo.Concierge;
 import com.skydoves.colorpickerview.ColorPickerDialog;
 import com.skydoves.colorpickerview.listeners.ColorEnvelopeListener;
 
@@ -112,7 +110,6 @@ public class RegisterFragment extends Fragment {
         int colorInt = txtColor.getCurrentTextColor();
         String colorHex = String.format("#%06X", (0xFFFFFF & colorInt));
 
-        Log.i("colorHex", colorHex);
 
 
 
@@ -126,63 +123,43 @@ public class RegisterFragment extends Fragment {
             return;
         }
 
-        if (!userTypeSwitch.isChecked()){
-            ConciergeRegister user = new ConciergeRegister(email, password, name, surname, phone, codeSynchro);
-
-            AuthApi api = AuthApiClient.getInstance();
-            Call<ConciergeRegister> call = api.registerConcierge(user);
-
-            call.enqueue(new Callback<ConciergeRegister>() {
-                @Override
-                public void onResponse(Call<ConciergeRegister> call, Response<ConciergeRegister> response) {
-                    if (response.isSuccessful()) {
-                        Toast.makeText(requireContext(), requireView().getContext().getString(R.string.register_success), Toast.LENGTH_SHORT).show();
-                        Log.e("Register", response.body().toString());
-                    }else{
-                        TextView lblError = requireView().findViewById(R.id.lblErrorRegister);
-                        lblError.setText(getString(R.string.error_account_creation));
-                    }
-
-                }
-
-                @Override
-                public void onFailure(Call<ConciergeRegister> call, Throwable t) {
-                    TextView lblError = requireView().findViewById(R.id.lblErrorRegister);
-                    lblError.setText(getString(R.string.error_api_access));
-                }
-            });
-
-
-
-
-        }else {
-            ProprietaireRegister user = new ProprietaireRegister(email, password, name, surname, phone, codeSynchro, colorHex);
-
-            AuthApi api = AuthApiClient.getInstance();
-            Call<ProprietaireRegister> call = api.registerProprietaire(user);
-
-            call.enqueue(new Callback<ProprietaireRegister>() {
-                @Override
-                public void onResponse(Call<ProprietaireRegister> call, Response<ProprietaireRegister> response) {
-                    if (response.isSuccessful()) {
-                        Toast.makeText(requireContext(), requireView().getContext().getString(R.string.register_success), Toast.LENGTH_SHORT).show();
-                        Log.e("Register", response.body().toString());
-                    }else{
-                        TextView lblError = requireView().findViewById(R.id.lblErrorRegister);
-                        lblError.setText(getString(R.string.error_account_creation));
-                    }
-
-                }
-
-                @Override
-                public void onFailure(Call<ProprietaireRegister> call, Throwable t) {
-                    TextView lblError = requireView().findViewById(R.id.lblErrorRegister);
-                    lblError.setText(getString(R.string.error_api_access));
-                }
-            });
-
+        AuthApi api = AuthApiClient.getInstance();
+        if (userTypeSwitch.isChecked()) {
+            submit(api.registerProprietaire(new ProprietaireRegister(email, password, name, surname, phone, codeSynchro, colorHex)));
+        } else {
+            submit(api.registerConcierge(new ConciergeRegister(email, password, name, surname, phone, codeSynchro)));
         }
-
     }
 
+    private <T> void submit(Call<T> call) {
+        View view = requireView();
+        Button submit = view.findViewById(R.id.btnInscription);
+        submit.setEnabled(false);
+        call.enqueue(new Callback<>() {
+            @Override
+            public void onResponse(Call<T> request, Response<T> response) {
+                int message = response.isSuccessful() ? R.string.registration_check_email : R.string.error_account_creation;
+                try (okhttp3.ResponseBody problem = response.errorBody()) {
+                    if (response.code() == 409 && problem != null && problem.string().contains("concierge_quota_reached")) {
+                        message = R.string.registration_quota_full;
+                    }
+                } catch (java.io.IOException ignored) {}
+                if (getView() != view) return;
+                submit.setEnabled(true);
+                if (response.isSuccessful()) {
+                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                            .setMessage(message).setPositiveButton(android.R.string.ok, null).show();
+                } else {
+                    ((TextView) view.findViewById(R.id.lblErrorRegister)).setText(message);
+                }
+            }
+
+            @Override
+            public void onFailure(Call<T> request, Throwable error) {
+                if (getView() != view) return;
+                submit.setEnabled(true);
+                ((TextView) view.findViewById(R.id.lblErrorRegister)).setText(R.string.error_api_access);
+            }
+        });
+    }
 }

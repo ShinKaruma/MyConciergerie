@@ -199,6 +199,14 @@
     <string name="sync_queue_summary">%1$d en attente · %2$d conflits · %3$d rejetées</string>
     <string name="sync_edit_proposal">Modifier ou renvoyer les dates</string>
     <string name="sync_state_confirmed">Synchronisée</string>
+    <string name="account_links">Aide pour le compte</string>
+    <string name="account_link_verify">Renvoyer le lien de confirmation</string>
+    <string name="account_link_reset">Réinitialiser le mot de passe</string>
+    <string name="account_link_sent">Si l’adresse correspond à un compte concerné, vous recevrez un email.</string>
+    <string name="account_verify_first">Confirmez votre adresse email avant de vous connecter.</string>
+    <string name="account_email_pending">Consultez votre nouvelle boîte mail. Votre adresse actuelle reste active jusqu’à la confirmation.</string>
+    <string name="registration_quota_full">Votre conciergerie a atteint son quota de comptes concierges.</string>
+    <string name="registration_check_email">Consultez votre boîte mail pour terminer l’inscription. Vous pouvez renvoyer le lien depuis l’écran de connexion.</string>
     <string name="sync_detection_value">Serveur à la détection : %1$s</string>
     <string name="sync_current_value">Valeur actuelle : %1$s</string>
     <string name="sync_edit_fields">Modifier la proposition</string>

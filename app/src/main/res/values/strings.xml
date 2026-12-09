@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name" translatable="false">MyConciergerie</string>
+    <string name="app_name" translatable="false">Concierway</string>
     <string name="title_activity_login" translatable="false">LoginActivity</string>
     <string name="prompt_email" translatable="false">Email</string>
     <string name="prompt_password">Password</string>
@@ -246,6 +246,14 @@
     <string name="sync_queue_summary">%1$d pending · %2$d conflicts · %3$d rejected</string>
     <string name="sync_edit_proposal">Edit or resubmit dates</string>
     <string name="sync_state_confirmed">Synced</string>
+    <string name="account_links">Account help</string>
+    <string name="account_link_verify">Resend verification email</string>
+    <string name="account_link_reset">Reset password</string>
+    <string name="account_link_sent">If the address matches an eligible account, an email will arrive shortly.</string>
+    <string name="account_verify_first">Confirm your email before signing in.</string>
+    <string name="account_email_pending">Check your new inbox. Your current email stays active until verification.</string>
+    <string name="registration_quota_full">Your concierge team has reached its account limit.</string>
+    <string name="registration_check_email">Check your inbox to complete registration. You can resend the link from the sign-in screen.</string>
     <string name="sync_detection_value">Server at detection: %1$s</string>
     <string name="sync_current_value">Current: %1$s</string>
     <string name="sync_edit_fields">Edit proposal</string>
