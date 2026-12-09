@@ -86,7 +86,7 @@ public class AppartementDetailFragment extends Fragment {
 
         Bundle args = getArguments();
         int id = args == null ? -1 : args.getInt(ARG_ID, args.getInt("appartement_id", -1));
-        if (id <= 0) {
+        if (id == 0) {
             stopLoading(shimmer);
             return;
         }
@@ -132,6 +132,7 @@ public class AppartementDetailFragment extends Fragment {
             cachedDetails = repository.observeDetails(id);
             cachedDetails.observe(getViewLifecycleOwner(), details -> {
                 if (details != null && session.isSessionActive(generation)) {
+                    currentId = details.appartement.serverId;
                     render(view, adapter, details);
                     setActionsEnabled(toolbar, true);
                     stopLoading(shimmer);
@@ -156,16 +157,18 @@ public class AppartementDetailFragment extends Fragment {
             refresh.cancel();
             refresh = null;
         }
-        repository.deleteAppartement(currentId, code -> {
+        SessionManager session = SessionManager.getInstance(requireContext());
+        long generation = session.getSessionGeneration();
+        new com.ShinKaruma.conciergerie.repository.OfflineWrites(requireContext(), session, generation)
+                .deleteApartment(currentId, saved -> {
             if (getView() == null) {
                 return;
             }
-            if (code >= 200 && code < 300) {
+            if (saved) {
                 getParentFragmentManager().popBackStack();
             } else {
                 setActionsEnabled(toolbar, true);
-                Toast.makeText(requireContext(), code == 409 ? R.string.delete_apartment_conflict
-                        : R.string.error_api_access, Toast.LENGTH_LONG).show();
+                Toast.makeText(requireContext(), R.string.sync_could_not_save, Toast.LENGTH_LONG).show();
             }
         });
     }

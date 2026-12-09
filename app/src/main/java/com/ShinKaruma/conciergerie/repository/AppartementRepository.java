@@ -99,10 +99,14 @@ public final class AppartementRepository {
     }
 
     public LiveData<AppartementWithLocations> observeDetails(int serverId) {
-        return database.appartementDao().observeDetails(userId, serverId);
+        if (serverId > 0) return database.appartementDao().observeDetails(userId, serverId);
+        return androidx.lifecycle.Transformations.switchMap(database.offlineOperationDao().observeReconciled(
+                userId, OfflineWrites.APARTMENT, serverId), remote ->
+                database.appartementDao().observeDetails(userId, remote == null ? serverId : remote));
     }
 
     void saveCompleteSync(List<Appartement> apartments, List<Appartement> details) {
+        database.scheduleSnapshotDao().deleteMatching("apartment/%");
         database.appartementDao().replaceForUser(userId, toCacheRows(apartments));
         for (Appartement detail : details) {
             saveDetails(detail.getId(), detail);
@@ -133,6 +137,7 @@ public final class AppartementRepository {
                             if (call.isCanceled() || !session.isSessionActive(generation)) {
                                 return;
                             }
+                            if (OfflineWrites.preservesLocalView(database, userId)) return;
                             save.accept(body);
                         }
                         report(call, onResult, true);
@@ -180,6 +185,7 @@ public final class AppartementRepository {
         row.address = appartement.getAdresse();
         Proprietaire owner = appartement.getProprietaire();
         row.ownerName = owner != null && owner.getUser() != null ? owner.toString() : null;
+        row.ownerColor = owner == null ? null : owner.getCouleur();
         row.kitsAvailable = appartement.getNbKitsDispo();
         row.occupied = appartement.isOccupe();
         return row;
@@ -203,6 +209,8 @@ public final class AppartementRepository {
         AppartementEntity updated = toCacheRow(appartement);
         updated.detailsSynced = true;
         database.runInTransaction(() -> {
+            database.scheduleSnapshotDao().save(new com.ShinKaruma.conciergerie.database.ScheduleSnapshot(
+                    "apartment/" + serverId, new com.google.gson.Gson().toJson(appartement)));
             AppartementDao apartments = database.appartementDao();
             AppartementEntity cached = apartments.findByServerId(userId, serverId);
             if (cached == null) {

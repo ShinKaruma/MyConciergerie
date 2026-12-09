@@ -6,6 +6,9 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 import android.util.Base64;
 
+import androidx.sqlite.db.SupportSQLiteDatabase;
+import androidx.sqlite.db.SupportSQLiteOpenHelper;
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
@@ -51,6 +54,68 @@ public class AppDatabaseTest {
 
         deleteTestDatabase(databaseA);
         deleteTestDatabase(databaseB);
+    }
+
+    @Test
+    public void migratesEncryptedVersionFourCache() {
+        checkMigration(4, null);
+    }
+
+    @Test
+    public void migratesEncryptedVersionFiveCacheKeepingOwnerColor() {
+        checkMigration(5, "#6633AA");
+    }
+
+    private void checkMigration(int version, String expectedColor) {
+        System.loadLibrary("sqlcipher");
+        byte[] key = SqlCipherKeyProvider.getKey(context, databaseA);
+        SupportSQLiteOpenHelper.Configuration v4 = SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(databaseA)
+                .callback(new SupportSQLiteOpenHelper.Callback(version) {
+                    @Override
+                    public void onCreate(SupportSQLiteDatabase db) {
+                        db.execSQL("CREATE TABLE appartements (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, user_id INTEGER NOT NULL, server_id INTEGER NOT NULL, name TEXT, address TEXT, ownerName TEXT, kitsAvailable INTEGER NOT NULL DEFAULT 0, occupied INTEGER NOT NULL DEFAULT 0, detailsSynced INTEGER NOT NULL DEFAULT 0)");
+                        db.execSQL("CREATE UNIQUE INDEX index_appartements_server_id_user_id ON appartements (server_id, user_id)");
+                        db.execSQL("CREATE TABLE locations (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, appartement_id INTEGER NOT NULL, server_id INTEGER NOT NULL, start_date INTEGER, end_date INTEGER, tenantName TEXT, displayOrder INTEGER NOT NULL DEFAULT 0)");
+                        db.execSQL("CREATE UNIQUE INDEX index_locations_server_id_appartement_id ON locations (server_id, appartement_id)");
+                        db.execSQL("CREATE TABLE schedule_snapshots (kind TEXT NOT NULL PRIMARY KEY, payload TEXT NOT NULL)");
+                        db.execSQL("INSERT INTO appartements (id, user_id, server_id, name) VALUES (6, 8, 9, 'Saved apartment')");
+                        if (version == 5) {
+                            db.execSQL("ALTER TABLE appartements ADD COLUMN ownerColor TEXT");
+                            db.execSQL("UPDATE appartements SET ownerColor = '#6633AA'");
+                        }
+                        db.execSQL("INSERT INTO locations (appartement_id, server_id, tenantName) VALUES (6, 10, 'Saved stay')");
+                        db.execSQL("INSERT INTO schedule_snapshots VALUES ('planning', '[]')");
+                    }
+
+                    @Override
+                    public void onUpgrade(SupportSQLiteDatabase db, int oldVersion, int newVersion) {
+                        fail("The fixture must open at its original version");
+                    }
+                }).build();
+        try (SupportSQLiteOpenHelper helper = new SupportOpenHelperFactory(key).create(v4)) {
+            assertEquals(version, helper.getWritableDatabase().getVersion());
+        }
+
+        AppDatabase upgraded = AppDatabase.getInstance(context, databaseA);
+        AppartementEntity row = upgraded.appartementDao().findByServerId(8, 9);
+        assertEquals("Saved apartment", row.name);
+        assertEquals(expectedColor, row.ownerColor);
+        assertEquals("[]", upgraded.scheduleSnapshotDao().find("planning").payload);
+        try (Cursor cursor = upgraded.getOpenHelper().getReadableDatabase().query("SELECT tenantName FROM locations")) {
+            assertTrue(cursor.moveToFirst());
+            assertEquals("Saved stay", cursor.getString(0));
+        }
+        OfflineOperation operation = new OfflineOperation();
+        operation.operationId = UUID.randomUUID().toString();
+        operation.userId = 8;
+        operation.agencyId = 11;
+        operation.entity = "locations";
+        upgraded.offlineOperationDao().insert(operation);
+        assertEquals(1, upgraded.offlineOperationDao().projections(8).size());
+        row.ownerColor = "#6633AA";
+        upgraded.appartementDao().update(row);
+        assertEquals("#6633AA", upgraded.appartementDao().findByServerId(8, 9).ownerColor);
     }
 
     @Test

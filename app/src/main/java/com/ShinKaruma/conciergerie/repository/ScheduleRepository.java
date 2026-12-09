@@ -33,10 +33,10 @@ import retrofit2.Response;
 
 public final class ScheduleRepository {
     private static final String TAG = "ScheduleRepository";
-    private static final String PLANNING = "planning";
-    private static final String CALENDAR = "calendar";
-    private static final Type PLANNING_TYPE = new TypeToken<List<PlanningDaySummary>>() {}.getType();
-    private static final Type CALENDAR_TYPE = new TypeToken<List<CalendarEvent>>() {}.getType();
+    static final String PLANNING = "planning";
+    static final String CALENDAR = "calendar";
+    static final Type PLANNING_TYPE = new TypeToken<List<PlanningDaySummary>>() {}.getType();
+    static final Type CALENDAR_TYPE = new TypeToken<List<CalendarEvent>>() {}.getType();
 
     private final SessionManager session;
     private final long generation;
@@ -64,6 +64,8 @@ public final class ScheduleRepository {
         List<PlanningDaySummary> summaries = summarizePlanning(planning);
         synchronized (session) {
             if (!session.isSessionActive(generation) || revision != session.getWriteRevision()) return null;
+            if (OfflineWrites.preservesLocalView(database, session.getCurrentUserId())) return readCachedPlanning();
+            attachReminderIdentities(summaries);
             database.scheduleSnapshotDao().save(new ScheduleSnapshot(PLANNING, gson.toJson(summaries)));
         }
         return summaries;
@@ -88,31 +90,18 @@ public final class ScheduleRepository {
     }
 
     void saveForSync(List<PlanningDaySummary> planning, List<CalendarEvent> calendar) {
+        attachReminderIdentities(planning);
         database.scheduleSnapshotDao().save(new ScheduleSnapshot(PLANNING, gson.toJson(planning)));
         database.scheduleSnapshotDao().save(new ScheduleSnapshot(CALENDAR, gson.toJson(calendar)));
     }
 
-    public void discardLocation(int id) {
-        removeMatching(PLANNING, PLANNING_TYPE, (List<PlanningDaySummary> days) -> {
-            boolean changed = false;
-            for (PlanningDaySummary day : days) {
-                changed |= day.events.removeIf(event -> event.locationId == id);
-            }
-            if (changed) {
-                days.removeIf(day -> day.events.isEmpty());
-            }
-            return changed;
-        });
-        removeMatching(CALENDAR, CALENDAR_TYPE,
-                (List<CalendarEvent> events) -> events.removeIf(event -> event.id == id));
-    }
-
-    private <T> void removeMatching(String kind, Type type, java.util.function.Predicate<List<T>> remove) {
-        ScheduleSnapshot snapshot = database.scheduleSnapshotDao().find(kind);
-        if (snapshot != null) {
-            List<T> events = gson.fromJson(snapshot.payload, type);
-            if (remove.test(events)) {
-                database.scheduleSnapshotDao().save(new ScheduleSnapshot(kind, gson.toJson(events)));
+    private void attachReminderIdentities(List<?> list) {
+        int userId = session.getCurrentUserId();
+        for (Object value : list) {
+            if (value instanceof PlanningDaySummary day) {
+                for (PlanningDaySummary.Event event : day.events) {
+                    event.reminderIdentity = database.offlineOperationDao().reminderIdentity(userId, event.locationId);
+                }
             }
         }
     }
@@ -134,10 +123,12 @@ public final class ScheduleRepository {
                 }
                 database.getTransactionExecutor().execute(() -> {
                     try {
-                        ScheduleSnapshot snapshot = new ScheduleSnapshot(kind, gson.toJson(map.apply(events)));
+                        List<R> mapped = map.apply(events);
                         synchronized (session) {
-                            if (!call.isCanceled() && session.isSessionActive(generation) && revision == session.getWriteRevision()) {
-                                database.scheduleSnapshotDao().save(snapshot);
+                            if (!call.isCanceled() && session.isSessionActive(generation) && revision == session.getWriteRevision()
+                                    && !OfflineWrites.preservesLocalView(database, session.getCurrentUserId())) {
+                                if (PLANNING.equals(kind)) attachReminderIdentities(mapped);
+                                database.scheduleSnapshotDao().save(new ScheduleSnapshot(kind, gson.toJson(mapped)));
                             }
                         }
                     } catch (RuntimeException error) {

@@ -13,6 +13,7 @@ public final class PlanningDaySummary {
 
     public static final class Event {
         public final int locationId;
+        public Integer reminderIdentity;
         public final String type;
         public final String appartementName;
         public final String tenantName;

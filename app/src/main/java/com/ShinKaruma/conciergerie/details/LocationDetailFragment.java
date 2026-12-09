@@ -1,7 +1,6 @@
 package com.ShinKaruma.conciergerie.details;
 
 import android.os.Bundle;
-import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -20,7 +19,6 @@ import com.ShinKaruma.conciergerie.R;
 import com.ShinKaruma.conciergerie.adders.LocationDates;
 import com.ShinKaruma.conciergerie.adders.RentalDatePicker;
 import com.ShinKaruma.conciergerie.adders.PrestationActionRequest;
-import com.ShinKaruma.conciergerie.database.AppDatabase;
 import com.ShinKaruma.conciergerie.network.APIClient;
 import com.ShinKaruma.conciergerie.network.APIInterface;
 import com.ShinKaruma.conciergerie.network.SessionManager;
@@ -28,12 +26,11 @@ import com.ShinKaruma.conciergerie.pojo.LocationDetail;
 import com.ShinKaruma.conciergerie.pojo.LocationServiceSummary;
 import com.ShinKaruma.conciergerie.pojo.User;
 import com.ShinKaruma.conciergerie.sync.BusinessSync;
-import com.ShinKaruma.conciergerie.repository.ScheduleRepository;
+import com.ShinKaruma.conciergerie.repository.OfflineWrites;
 import com.ShinKaruma.conciergerie.repository.BusinessSyncRepository;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
-import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -42,29 +39,24 @@ import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.util.Currency;
 import java.util.List;
-import java.util.function.Consumer;
 
-import retrofit2.Call;
-import retrofit2.Callback;
-import retrofit2.Response;
 
 public class LocationDetailFragment extends Fragment {
     private static final String ARG_ID = "location_id";
-    private static final String TAG = "LocationDetailFragment";
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT);
 
     private int locationId;
     private long generation;
     private SessionManager session;
     private APIInterface api;
-    private Call<LocationDetail> load;
-    private Call<?> mutation;
+    private boolean saving;
+    private boolean concierge;
     private LocationDetail location;
-    private BusinessSyncRepository cache;
+    private OfflineWrites writes;
     private MaterialToolbar toolbar;
 
     public static void open(Fragment source, int id) {
-        if (id <= 0 || !source.isAdded()) {
+        if (id == 0 || !source.isAdded()) {
             return;
         }
         LocationDetailFragment detail = new LocationDetailFragment();
@@ -88,22 +80,11 @@ public class LocationDetailFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
-        mutation = null;
+        saving = false;
         locationId = requireArguments().getInt(ARG_ID);
         session = SessionManager.getInstance(requireContext());
         generation = session.getSessionGeneration();
         api = APIClient.createApi(requireContext());
-
-        getChildFragmentManager().setFragmentResultListener(
-                AddLocationServiceDialog.RESULT, getViewLifecycleOwner(), (key, result) -> {
-                    LocationServiceSummary service = AddLocationServiceDialog.readService(result);
-                    if (service != null && location != null && session.isGenerationCurrent(generation)) {
-                        location.addService(service);
-                        render(view, location);
-                        saveCachedLocation(location);
-                        BusinessSync.requestAfterWrite(requireContext());
-                    }
-                });
 
         toolbar = view.findViewById(R.id.locationDetailToolbar);
         toolbar.setTitle(getString(R.string.location_detail_title, locationId));
@@ -111,7 +92,7 @@ public class LocationDetailFragment extends Fragment {
         toolbar.inflateMenu(R.menu.detail_actions);
         setActionsEnabled(false);
         toolbar.setOnMenuItemClickListener(item -> {
-            if (location == null || mutation != null) {
+            if (location == null || saving) {
                 return false;
             }
             if (item.getItemId() == R.id.action_edit_detail) {
@@ -130,48 +111,29 @@ public class LocationDetailFragment extends Fragment {
             return false;
         });
         if (session.isSessionActive(generation)) {
-            cache = new BusinessSyncRepository(session, generation, api);
+            writes = new OfflineWrites(requireContext(), session, generation);
+            BusinessSyncRepository cache = new BusinessSyncRepository(session, generation, api);
+            User user = session.getCurrentUser();
+            concierge = user != null && "CONCIERGE".equals(user.getType());
+            cache.observeConcierge().observe(getViewLifecycleOwner(), role -> {
+                User currentUser = session.getCurrentUser();
+                concierge = currentUser == null ? Boolean.TRUE.equals(role) : "CONCIERGE".equals(currentUser.getType());
+                if (location != null) render(view, location);
+            });
             cache.observeLocation(locationId).observe(getViewLifecycleOwner(), cached -> {
-                if (cached != null && mutation == null && session.isSessionActive(generation)) {
-                    hideProgress(view);
+                if (!session.isSessionActive(generation)) return;
+                hideProgress(view);
+                if (cached != null) {
                     render(view, cached);
+                } else {
+                    location = null;
+                    view.findViewById(R.id.locationDetailContent).setVisibility(View.GONE);
+                    view.findViewById(R.id.locationDetailError).setVisibility(View.VISIBLE);
+                    setActionsEnabled(false);
                 }
             });
+            BusinessSync.request(requireContext());
         }
-        loadLocation(view);
-    }
-
-    private void loadLocation(View view) {
-        long revision = session.getWriteRevision();
-        load = api.getLocation(locationId);
-        load.enqueue(result(view, response -> {
-            hideProgress(view);
-            if (response.isSuccessful() && response.body() != null) {
-                if (revision == session.getWriteRevision() && mutation == null) {
-                    render(view, response.body());
-                    saveCachedLocation(response.body());
-                }
-            } else if (location == null) {
-                view.findViewById(R.id.locationDetailError).setVisibility(View.VISIBLE);
-            }
-        }, () -> {
-            hideProgress(view);
-            if (location == null) view.findViewById(R.id.locationDetailError).setVisibility(View.VISIBLE);
-        }));
-    }
-
-    private void saveCachedLocation(LocationDetail value) {
-        BusinessSyncRepository target = cache;
-        if (target == null || !session.isSessionActive(generation)) return;
-        AppDatabase db = session.getDatabase(generation);
-        long revision = session.getWriteRevision();
-        db.getTransactionExecutor().execute(() -> {
-            synchronized (session) {
-                if (session.isSessionActive(generation) && revision == session.getWriteRevision()) {
-                    target.saveLocation(locationId, value);
-                }
-            }
-        });
     }
 
     private void render(View view, LocationDetail value) {
@@ -196,7 +158,7 @@ public class LocationDetailFragment extends Fragment {
                 addServiceRow(services, service);
             }
         }
-        setActionsEnabled(true);
+        setActionsEnabled(!saving);
     }
 
     private void addServiceRow(LinearLayout services, LocationServiceSummary service) {
@@ -215,9 +177,7 @@ public class LocationDetailFragment extends Fragment {
         }
         text(row, R.id.locationServiceSummary, summary);
 
-        User user = session.getCurrentUser();
-        boolean canAct = user != null && "CONCIERGE".equals(user.getType())
-                && service.getId() > 0 && "PREVUE".equals(service.getStatut());
+        boolean canAct = concierge && service.getId() != 0 && "PREVUE".equals(service.getStatut());
         row.findViewById(R.id.locationServiceActions).setVisibility(canAct ? View.VISIBLE : View.GONE);
         View complete = row.findViewById(R.id.locationServiceComplete);
         complete.setEnabled(service.getTypeTarificationApplique() != null);
@@ -227,7 +187,7 @@ public class LocationDetailFragment extends Fragment {
     }
 
     private void confirmServiceAction(LocationServiceSummary service, boolean realize) {
-        if (mutation != null) return;
+        if (saving) return;
         String type = service.getTypeTarificationApplique();
         boolean hourly = realize && "HORAIRE".equals(type);
         boolean custom = realize && "PERSONNALISE".equals(type);
@@ -270,39 +230,13 @@ public class LocationDetailFragment extends Fragment {
     }
 
     private void submitServiceAction(LocationServiceSummary service, boolean realize, PrestationActionRequest data) {
-        if (mutation != null || !session.isSessionActive(generation)) return;
-        if (!BusinessSync.isOnline(requireContext())) {
-            showMutationError(R.string.service_action_network_error);
-            return;
-        }
-
+        if (saving || writes == null || !concierge || !session.isSessionActive(generation)) return;
         View view = requireView();
-        Call<LocationServiceSummary> call = realize
-                ? api.completeLocationService(service.getId(), data)
-                : api.cancelLocationService(service.getId(), data);
-        mutation = call;
+        saving = true;
         setActionsEnabled(false);
-        call.enqueue(result(view, response -> {
-            LocationServiceSummary updated = response.body();
-            if (response.isSuccessful() && updated != null && location != null) {
-                mutation = null;
-                location.addService(updated);
-                render(view, location);
-                saveCachedLocation(location);
-                BusinessSync.requestAfterWrite(requireContext());
-                return;
-            }
-            if (response.errorBody() != null) response.errorBody().close();
-            showMutationError(switch (response.code()) {
-                case 401, 403, 404 -> R.string.service_action_forbidden;
-                case 409 -> R.string.service_action_conflict;
-                case 400, 422 -> R.string.service_action_invalid;
-                default -> R.string.error_api_access;
-            });
-            if (response.code() == 409) loadLocation(view);
-        }, () -> showMutationError(R.string.service_action_network_error)));
+        writes.changeService(location.getId(), service.getId(), realize, data,
+                saved -> finishWrite(view, saved, false));
     }
-
     private String serviceStatus(String status) {
         if ("REALISEE".equals(status)) {
             return getString(R.string.location_service_done);
@@ -324,7 +258,7 @@ public class LocationDetailFragment extends Fragment {
         Button departure = form.findViewById(R.id.editLocationDeparture);
         form.findViewById(R.id.addLocationService).setOnClickListener(v -> {
             if (getChildFragmentManager().findFragmentByTag(AddLocationServiceDialog.RESULT) == null) {
-                AddLocationServiceDialog.newInstance(locationId)
+                AddLocationServiceDialog.newInstance(location.getId())
                         .show(getChildFragmentManager(), AddLocationServiceDialog.RESULT);
             }
         });
@@ -361,102 +295,29 @@ public class LocationDetailFragment extends Fragment {
     }
 
     private void saveDates(LocationDates dates) {
+        if (saving || writes == null || location == null) return;
         View view = requireView();
+        saving = true;
         setActionsEnabled(false);
-        Call<LocationDetail> request = api.updateLocation(locationId, dates);
-        mutation = request;
-        request.enqueue(result(view, response -> {
-            LocationDetail updated = response.body();
-            if (response.isSuccessful() && updated != null) {
-                updateCache(view, updated, () -> render(view, updated));
-            } else {
-                showMutationError(response.code() == 409 ? R.string.add_location_overlap : R.string.error_api_access);
-            }
-        }, this::showMutationError));
+        writes.editRental(location.getId(), dates, saved -> finishWrite(view, saved, false));
     }
 
     private void deleteLocation() {
+        if (saving || writes == null || location == null) return;
         View view = requireView();
+        saving = true;
         setActionsEnabled(false);
-        Call<Void> request = api.deleteLocation(locationId);
-        mutation = request;
-        request.enqueue(result(view, response -> {
-            if (response.isSuccessful()) {
-                updateCache(view, null, () -> getParentFragmentManager().popBackStack());
-            } else {
-                showMutationError();
-            }
-        }, this::showMutationError));
+        writes.deleteRental(location.getId(), saved -> finishWrite(view, saved, true));
     }
 
-    private void updateCache(View view, LocationDetail updated, Runnable after) {
-        if (!session.isSessionActive(generation)) {
-            mutation = null;
-            after.run();
-            return;
-        }
-        AppDatabase db = session.getDatabase(generation);
-        ScheduleRepository schedule = new ScheduleRepository(session, generation, api);
-        BusinessSyncRepository currentCache = cache;
-        db.getTransactionExecutor().execute(() -> {
-            try {
-                synchronized (session) {
-                    if (!session.isSessionActive(generation)) {
-                        return;
-                    }
-                    db.runInTransaction(() -> {
-                        if (updated == null) {
-                            db.locationDao().deleteByServerId(locationId);
-                        } else {
-                            db.locationDao().updateDatesByServerId(locationId, updated.getDateDebut(), updated.getDateFin());
-                        }
-                        if (currentCache != null) currentCache.saveLocation(locationId, updated);
-                        schedule.discardLocation(locationId);
-                    });
-                }
-            } catch (RuntimeException error) {
-                Log.w(TAG, "Could not update the local location cache", error);
-            }
-            view.post(() -> {
-                if (getView() != view || !session.isGenerationCurrent(generation)) {
-                    return;
-                }
-                schedule.refreshPlanning();
-                schedule.refreshCalendar(LocalDate.now());
-                mutation = null;
-                after.run();
-            });
-        });
+    private void finishWrite(View view, boolean saved, boolean close) {
+        if (getView() != view || !session.isSessionActive(generation)) return;
+        saving = false;
+        setActionsEnabled(location != null);
+        Toast.makeText(requireContext(), saved ? R.string.sync_saved_locally : R.string.sync_could_not_save,
+                Toast.LENGTH_SHORT).show();
+        if (saved && close) getParentFragmentManager().popBackStack();
     }
-
-    private <T> Callback<T> result(View view, Consumer<Response<T>> success, Runnable failure) {
-        return new Callback<T>() {
-            @Override
-            public void onResponse(Call<T> call, Response<T> response) {
-                if (getView() == view && !call.isCanceled() && session.isGenerationCurrent(generation)) {
-                    success.accept(response);
-                }
-            }
-
-            @Override
-            public void onFailure(Call<T> call, Throwable error) {
-                if (getView() == view && !call.isCanceled() && session.isGenerationCurrent(generation)) {
-                    failure.run();
-                }
-            }
-        };
-    }
-
-    private void showMutationError() {
-        showMutationError(R.string.error_api_access);
-    }
-
-    private void showMutationError(int message) {
-        mutation = null;
-        setActionsEnabled(true);
-        Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
-    }
-
     private void setActionsEnabled(boolean enabled) {
         toolbar.getMenu().findItem(R.id.action_edit_detail)
                 .setEnabled(enabled && location != null && location.getDateDebut() != null && location.getDateFin() != null);
@@ -473,12 +334,8 @@ public class LocationDetailFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
-        if (load != null) {
-            load.cancel();
-            load = null;
-        }
         location = null;
-        cache = null;
+        writes = null;
         toolbar = null;
         super.onDestroyView();
     }

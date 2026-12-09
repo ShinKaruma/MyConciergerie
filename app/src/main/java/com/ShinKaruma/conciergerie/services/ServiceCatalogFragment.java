@@ -22,8 +22,6 @@ import java.util.List;
 import com.google.android.material.appbar.MaterialToolbar;
 
 public final class ServiceCatalogFragment extends Fragment {
-    private CatalogLoader catalog;
-    private boolean cachedCatalog;
 
     public static void open(Fragment source) {
         navigate(source, new ServiceCatalogFragment());
@@ -54,9 +52,10 @@ public final class ServiceCatalogFragment extends Fragment {
         View add = view.findViewById(R.id.catalogAdd);
         SessionManager session = SessionManager.getInstance(requireContext());
         long generation = session.getSessionGeneration();
-        add.setVisibility(CatalogLoader.canManage(session) ? View.VISIBLE : View.GONE);
+        boolean[] canManage = {CatalogLoader.canManage(session)};
+        add.setVisibility(canManage[0] ? View.VISIBLE : View.GONE);
         add.setOnClickListener(v -> {
-            if (session.isGenerationCurrent(generation) && CatalogLoader.canManage(session)) {
+            if (session.isGenerationCurrent(generation) && canManage[0]) {
                 navigate(this, ServiceEditorFragment.newInstance(0));
             }
         });
@@ -66,20 +65,18 @@ public final class ServiceCatalogFragment extends Fragment {
                 navigate(this, ServiceEditorFragment.newInstance(service.getId()));
             }
         });
-        cachedCatalog = false;
         if (session.isSessionActive(generation)) {
-            new BusinessSyncRepository(session, generation, APIClient.createApi(requireContext()))
-                    .observeCatalog().observe(getViewLifecycleOwner(), services -> {
-                        if (services == null || !session.isSessionActive(generation)) return;
-                        cachedCatalog = true;
-                        showCatalog(list, status, services);
-                    });
+            var cache = new BusinessSyncRepository(session, generation, APIClient.createApi(requireContext()));
+            cache.observeCatalog().observe(getViewLifecycleOwner(), services -> {
+                if (session.isSessionActive(generation)) showCatalog(list, status, services);
+            });
+            cache.observeConcierge().observe(getViewLifecycleOwner(), role -> {
+                if (!session.isSessionActive(generation)) return;
+                canManage[0] = session.getCurrentUser() == null ? Boolean.TRUE.equals(role) : CatalogLoader.canManage(session);
+                add.setVisibility(canManage[0] ? View.VISIBLE : View.GONE);
+            });
+            com.ShinKaruma.conciergerie.sync.BusinessSync.request(requireContext());
         }
-        catalog = new CatalogLoader(APIClient.createApi(requireContext()), session);
-        catalog.load(services -> {
-            if (getView() != view || (services == null && cachedCatalog)) return;
-            showCatalog(list, status, services);
-        });
     }
 
     private void showCatalog(ListView list, TextView status, List<CatalogService> services) {
@@ -97,12 +94,4 @@ public final class ServiceCatalogFragment extends Fragment {
         list.setAdapter(new ArrayAdapter<>(requireContext(), android.R.layout.simple_list_item_1, active));
     }
 
-    @Override
-    public void onDestroyView() {
-        if (catalog != null) {
-            catalog.cancel();
-            catalog = null;
-        }
-        super.onDestroyView();
-    }
 }

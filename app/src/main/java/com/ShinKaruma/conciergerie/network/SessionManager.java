@@ -218,7 +218,7 @@ public class SessionManager {
         return writeRevision;
     }
 
-    synchronized void recordWrite(long generation) {
+    public synchronized void recordWrite(long generation) {
         if (isSessionActive(generation)) writeRevision++;
     }
 

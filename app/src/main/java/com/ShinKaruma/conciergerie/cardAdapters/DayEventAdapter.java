@@ -61,7 +61,7 @@ public class DayEventAdapter
                 .getString(R.string.calendar_stay_dates, startLabel, end.format(dateFormat)));
         holder.ownerAccent.setBackgroundColor(event.getDisplayColor());
 
-        boolean canOpen = event.id > 0;
+        boolean canOpen = event.id != 0;
         holder.card.setOnClickListener(canOpen ? v -> openLocation.accept(event.id) : null);
         holder.card.setClickable(canOpen);
         holder.card.setFocusable(canOpen);

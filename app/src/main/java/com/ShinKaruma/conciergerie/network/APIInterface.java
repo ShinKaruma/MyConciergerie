@@ -25,6 +25,8 @@ import retrofit2.Call;
 import retrofit2.http.Body;
 import retrofit2.http.DELETE;
 import retrofit2.http.Headers;
+import retrofit2.http.Header;
+import retrofit2.http.Url;
 import retrofit2.http.PATCH;
 import retrofit2.http.GET;
 import retrofit2.http.POST;
@@ -33,6 +35,24 @@ import retrofit2.http.Query;
 
 
 public interface APIInterface {
+
+    @POST
+    Call<JsonObject> postOffline(@Url String path, @Header("Idempotency-Key") String key,
+                                 @Header("X-Base-Revision") Integer revision, @Body RequestBody body);
+
+    @PATCH
+    Call<JsonObject> patchOffline(@Url String path, @Header("Idempotency-Key") String key,
+                                  @Header("X-Base-Revision") int revision,
+                                  @Header("X-Resolve-Conflict") Integer conflict, @Body RequestBody body);
+
+    @DELETE
+    Call<JsonObject> deleteOffline(@Url String path, @Header("Idempotency-Key") String key,
+                                   @Header("X-Base-Revision") int revision);
+    @GET("offline-conflicts")
+    Call<JsonObject> getOfflineConflicts(@Query("after") int after);
+
+    @POST("offline-conflicts/{id}/dismiss")
+    Call<Void> dismissConflict(@Path("id") int id);
 
     @GET("me")
     Call<User> getMe();

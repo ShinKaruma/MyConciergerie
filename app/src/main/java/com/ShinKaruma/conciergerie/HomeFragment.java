@@ -27,6 +27,11 @@ import com.ShinKaruma.conciergerie.notifications.RentalReminders;
 import com.ShinKaruma.conciergerie.pojo.User;
 import com.ShinKaruma.conciergerie.repository.BusinessSyncRepository;
 import com.ShinKaruma.conciergerie.sync.BusinessSync;
+import com.ShinKaruma.conciergerie.sync.OfflineActivityDialog;
+import com.ShinKaruma.conciergerie.repository.OfflineWrites;
+import com.ShinKaruma.conciergerie.database.OfflineOperation;
+import com.google.gson.JsonObject;
+import java.util.List;
 import java.util.Date;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
@@ -42,6 +47,10 @@ public class HomeFragment extends Fragment {
     private MaterialToolbar toolbar;
     private LiveData<Long> lastSyncSource;
     private Long lastSync;
+    private LiveData<List<OfflineOperation>> outboxSource;
+    private LiveData<List<JsonObject>> conflictSource;
+    private List<OfflineOperation> pendingOperations = List.of();
+    private java.util.Set<Integer> serverConflicts = java.util.Set.of();
 
     public HomeFragment() {}
 
@@ -95,14 +104,41 @@ public class HomeFragment extends Fragment {
         TextView status = view.findViewById(R.id.homeSyncStatus);
         SessionManager session = SessionManager.getInstance(requireContext());
         lastSync = null;
+        status.setOnClickListener(v -> {
+            if (session.isSessionActive(session.getSessionGeneration())
+                    && getChildFragmentManager().findFragmentByTag("offline-activity") == null) {
+                new OfflineActivityDialog().show(getChildFragmentManager(), "offline-activity");
+            }
+        });
         session.observeActiveSession().observe(getViewLifecycleOwner(), generation -> {
             if (lastSyncSource != null) lastSyncSource.removeObservers(getViewLifecycleOwner());
+            if (outboxSource != null) outboxSource.removeObservers(getViewLifecycleOwner());
+            if (conflictSource != null) conflictSource.removeObservers(getViewLifecycleOwner());
             lastSyncSource = null;
+            outboxSource = null;
+            conflictSource = null;
             lastSync = null;
+            pendingOperations = List.of();
+            serverConflicts = java.util.Set.of();
             showSyncStatus(status);
             if (generation == null || !session.isSessionActive(generation)) return;
-            lastSyncSource = new BusinessSyncRepository(session, generation, APIClient.createApi(requireContext()))
-                    .observeLastSync();
+            var repository = new BusinessSyncRepository(session, generation, APIClient.createApi(requireContext()));
+            lastSyncSource = repository.observeLastSync();
+            outboxSource = new OfflineWrites(requireContext(), session, generation).observeUnfinished();
+            outboxSource.observe(getViewLifecycleOwner(), operations -> {
+                if (!session.isSessionActive(generation)) return;
+                pendingOperations = operations;
+                showSyncStatus(status);
+            });
+            conflictSource = repository.observeServerConflicts();
+            conflictSource.observe(getViewLifecycleOwner(), conflicts -> {
+                if (!session.isSessionActive(generation)) return;
+                serverConflicts = new java.util.HashSet<>();
+                if (conflicts != null) {
+                    for (JsonObject item : conflicts) serverConflicts.add(item.get("id").getAsInt());
+                }
+                showSyncStatus(status);
+            });
             lastSyncSource.observe(getViewLifecycleOwner(), timestamp -> {
                 if (!session.isSessionActive(generation)) return;
                 lastSync = timestamp;
@@ -114,6 +150,22 @@ public class HomeFragment extends Fragment {
 
     private void showSyncStatus(TextView status) {
         boolean online = BusinessSync.isOnline(requireContext());
+        int waiting = 0;
+        int conflictCount = serverConflicts.size();
+        int rejected = 0;
+        for (OfflineOperation operation : pendingOperations) {
+            switch (operation.state) {
+                case OfflineOperation.CONFLICT -> {
+                    if (operation.conflictId == null || !serverConflicts.contains(operation.conflictId)) conflictCount++;
+                }
+                case OfflineOperation.REJECTED -> rejected++;
+                default -> waiting++;
+            }
+        }
+        if (waiting > 0 || conflictCount > 0 || rejected > 0) {
+            status.setText(getString(R.string.sync_queue_summary, waiting, conflictCount, rejected));
+            return;
+        }
         if (lastSync == null) {
             status.setText(online ? R.string.schedule_not_synced : R.string.sync_offline);
             return;
