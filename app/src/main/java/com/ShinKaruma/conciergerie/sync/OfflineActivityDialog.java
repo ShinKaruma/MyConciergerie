@@ -121,7 +121,15 @@ public final class OfflineActivityDialog extends DialogFragment {
 
     private void showLocal(OfflineOperation op) {
         String message = getString(state(op));
-        if (op.failure != null) message += "\n" + op.failure;
+        if (op.failure != null) {
+            String reason = switch (op.failure) {
+                case "rental_overlap" -> getString(R.string.sync_overlap_outcome);
+                case "target_unavailable" -> getString(R.string.sync_target_unavailable);
+                case "server_kept" -> getString(R.string.sync_server_kept_outcome);
+                default -> op.failure;
+            };
+            message += "\n" + reason;
+        }
         if ("locations".equals(op.entity)) {
             message += "\n\n" + values(R.string.sync_base_value, asJson(op.original));
             message += "\n" + values(R.string.sync_proposed_value, asJson(op.proposed));
@@ -138,6 +146,14 @@ public final class OfflineActivityDialog extends DialogFragment {
                                                 R.string.sync_could_not_save, Toast.LENGTH_SHORT).show();
                                     })).show());
         }
+        if ("rental_overlap".equals(op.failure) && "locations".equals(op.entity) && "POST".equals(op.action)) {
+            dialog.setNegativeButton(R.string.sync_edit_proposal, (window, button) -> {
+                JsonObject details = asJson(op.payload);
+                chooseDates(java.time.OffsetDateTime.parse(details.get("dateDebut").getAsString()).toInstant(),
+                        java.time.OffsetDateTime.parse(details.get("dateFin").getAsString()).toInstant(),
+                        dates -> writes.correctOverlappingCreation(op.sequence, dates, this::announceResolution));
+            });
+        }
         dialog.show();
     }
 
@@ -146,8 +162,9 @@ public final class OfflineActivityDialog extends DialogFragment {
         OfflineOperation local = operations.stream().filter(operation -> operation.conflictId != null
                 && operation.conflictId == row.get("id").getAsInt()).findFirst().orElse(null);
         String initial = local == null ? "" : values(R.string.sync_base_value, asJson(local.original)) + "\n";
-        String text = initial + values(R.string.sync_server_value, comparison.getAsJsonObject("server"))
+        String text = initial + values(R.string.sync_detection_value, comparison.getAsJsonObject("server"))
                 + "\n" + values(R.string.sync_proposed_value, comparison.getAsJsonObject("proposed"))
+                + "\n" + row.get("createdAt").getAsString()
                 + "\n\n" + getString(R.string.sync_revision_details,
                         row.get("baseRevision").getAsInt(), row.get("serverRevision").getAsInt(),
                         row.get("actorId").getAsInt());
@@ -155,9 +172,13 @@ public final class OfflineActivityDialog extends DialogFragment {
                 .setTitle(R.string.sync_state_conflict).setMessage(text)
                 .setPositiveButton(android.R.string.ok, null)
                 .setNeutralButton(R.string.sync_keep_server, (window, button) -> dismissServer(row.get("id").getAsInt()));
-        if ("locations".equals(row.get("resource").getAsString())
-                && !comparison.getAsJsonObject("proposed").entrySet().isEmpty()) {
+        String entity = row.get("resource").getAsString();
+        if ("locations".equals(entity) && !comparison.getAsJsonObject("proposed").entrySet().isEmpty()) {
             dialog.setNegativeButton(R.string.sync_edit_proposal, (window, button) -> editProposal(row));
+        } else if (List.of("appartements", "services").contains(entity)
+                && row.has("action") && "PATCH".equals(row.get("action").getAsString())
+                && !comparison.getAsJsonObject("proposed").entrySet().isEmpty()) {
+            dialog.setNegativeButton(R.string.sync_edit_fields, (window, button) -> editFields(row, entity));
         }
         dialog.show();
     }
@@ -183,6 +204,90 @@ public final class OfflineActivityDialog extends DialogFragment {
                 if (isAdded() && session.isSessionActive(generation)) showActionError();
             }
         });
+    }
+
+    private void editFields(JsonObject row, String entity) {
+        SessionManager session = SessionManager.getInstance(requireContext());
+        long generation = session.getSessionGeneration();
+        APIClient.createApi(requireContext()).getOfflineTarget(entity + "/" + row.get("entityId").getAsInt())
+                .enqueue(new retrofit2.Callback<>() {
+                    @Override
+                    public void onResponse(retrofit2.Call<JsonObject> call, retrofit2.Response<JsonObject> response) {
+                        if (response.errorBody() != null) response.errorBody().close();
+                        if (!isAdded() || !session.isSessionActive(generation)) return;
+                        if (!response.isSuccessful() || response.body() == null) showActionError();
+                        else showFieldEditor(row, entity, response.body());
+                    }
+
+                    @Override
+                    public void onFailure(retrofit2.Call<JsonObject> call, Throwable error) {
+                        if (isAdded() && session.isSessionActive(generation)) showActionError();
+                    }
+                });
+    }
+
+    private void showFieldEditor(JsonObject row, String entity, JsonObject current) {
+        var requested = row.getAsJsonObject("comparison").getAsJsonObject("proposed");
+        LinearLayout form = new LinearLayout(requireContext());
+        form.setOrientation(LinearLayout.VERTICAL);
+        var fields = new java.util.LinkedHashMap<String, android.widget.EditText>();
+        for (var item : requested.entrySet()) {
+            String name = item.getKey();
+            var label = new TextView(requireContext());
+            label.setText(getString(fieldLabel(name)) + " · " + getString(R.string.sync_current_value, field(current, name)));
+            var input = new android.widget.EditText(requireContext());
+            input.setSingleLine(true);
+            input.setContentDescription(getString(fieldLabel(name)));
+            if (!item.getValue().isJsonNull()) input.setText(item.getValue().getAsString());
+            form.addView(label);
+            form.addView(input);
+            fields.put(name, input);
+        }
+        ScrollView scroll = new ScrollView(requireContext());
+        scroll.addView(form);
+        var editor = new MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.sync_edit_fields)
+                .setView(scroll).setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.detail_save, null).show();
+        editor.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> {
+            JsonObject proposal = new JsonObject();
+            for (var item : fields.entrySet()) {
+                String name = item.getKey();
+                String value = item.getValue().getText().toString().trim();
+                try {
+                    switch (name) {
+                        case "actif" -> {
+                            if (!"true".equals(value) && !"false".equals(value)) throw new IllegalArgumentException();
+                            proposal.addProperty(name, Boolean.parseBoolean(value));
+                        }
+                        case "tarif", "dureeEstimee", "nbKitDispo" -> {
+                            Integer number = value.isEmpty() ? null : Integer.valueOf(value);
+                            if (number != null && number < 0) throw new IllegalArgumentException();
+                            proposal.addProperty(name, number);
+                        }
+                        default -> {
+                            if (value.isEmpty() || value.length() > 255) throw new IllegalArgumentException();
+                            proposal.addProperty(name, value);
+                        }
+                    }
+                } catch (IllegalArgumentException error) {
+                    item.getValue().setError(getString(R.string.sync_invalid_value));
+                    return;
+                }
+            }
+            editor.dismiss();
+            writes.resolveFields(row.get("id").getAsInt(), entity, current, proposal, this::announceResolution);
+        });
+    }
+
+    private static int fieldLabel(String key) {
+        return switch (key) {
+            case "nbKitDispo" -> R.string.sync_field_kits;
+            case "actif" -> R.string.sync_field_active;
+            case "tarif" -> R.string.sync_field_rate;
+            case "typeTarification" -> R.string.sync_field_rate_type;
+            case "dureeEstimee" -> R.string.sync_field_duration;
+            default -> R.string.sync_field_name;
+        };
     }
 
     private void editProposal(JsonObject row) {
@@ -212,12 +317,16 @@ public final class OfflineActivityDialog extends DialogFragment {
     }
 
     private void showDateEditor(JsonObject row, com.ShinKaruma.conciergerie.pojo.LocationDetail server) {
-        var zone = com.ShinKaruma.conciergerie.adders.RentalDatePicker.ZONE;
         var proposed = row.getAsJsonObject("comparison").getAsJsonObject("proposed");
-        java.time.ZonedDateTime[] dates = {
-                date(proposed, "dateDebut", server.getDateDebut().toInstant()).atZone(zone),
-                date(proposed, "dateFin", server.getDateFin().toInstant()).atZone(zone)
-        };
+        chooseDates(date(proposed, "dateDebut", server.getDateDebut().toInstant()),
+                date(proposed, "dateFin", server.getDateFin().toInstant()),
+                dates -> writes.resolveRentalDates(row.get("id").getAsInt(), server, dates, this::announceResolution));
+    }
+
+    private void chooseDates(java.time.Instant start, java.time.Instant end,
+                             java.util.function.Consumer<com.ShinKaruma.conciergerie.adders.LocationDates> save) {
+        var zone = com.ShinKaruma.conciergerie.adders.RentalDatePicker.ZONE;
+        java.time.ZonedDateTime[] dates = {start.atZone(zone), end.atZone(zone)};
         LinearLayout form = new LinearLayout(requireContext());
         form.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0; i < dates.length; i++) {
@@ -241,14 +350,14 @@ public final class OfflineActivityDialog extends DialogFragment {
                 return;
             }
             editor.dismiss();
-            writes.resolveRentalDates(row.get("id").getAsInt(), server,
-                    new com.ShinKaruma.conciergerie.adders.LocationDates(dates[0].toInstant(), dates[1].toInstant()),
-                    saved -> {
-                        if (!isAdded()) return;
-                        if (!saved) showActionError();
-                        else Toast.makeText(requireContext(), R.string.sync_saved_locally, Toast.LENGTH_SHORT).show();
-                    });
+            save.accept(new com.ShinKaruma.conciergerie.adders.LocationDates(dates[0].toInstant(), dates[1].toInstant()));
         });
+    }
+
+    private void announceResolution(boolean saved) {
+        if (!isAdded()) return;
+        if (!saved) showActionError();
+        else Toast.makeText(requireContext(), R.string.sync_saved_locally, Toast.LENGTH_SHORT).show();
     }
 
     private static java.time.Instant date(JsonObject source, String field, java.time.Instant fallback) {
@@ -263,8 +372,16 @@ public final class OfflineActivityDialog extends DialogFragment {
         if (data == null) return getString(label, "—");
         String value = data.has("dateDebut") || data.has("dateFin")
                 ? field(data, "dateDebut") + " → " + field(data, "dateFin")
-                : field(data, "statut");
+                : data.has("statut") ? field(data, "statut") : compareFields(data);
         return getString(label, value);
+    }
+
+    private String compareFields(JsonObject data) {
+        var labels = new java.util.ArrayList<String>();
+        for (String key : List.of("nom", "nbKitDispo", "actif", "tarif", "typeTarification", "dureeEstimee")) {
+            if (data.has(key)) labels.add(getString(fieldLabel(key)) + " " + field(data, key));
+        }
+        return labels.isEmpty() ? "—" : String.join(" · ", labels);
     }
 
     private static String field(JsonObject source, String key) {

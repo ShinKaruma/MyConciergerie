@@ -276,6 +276,13 @@ public final class BusinessSyncRepository {
                         local.remoteRevision = revision.getAsInt();
                         local.failure = null;
                         queue.update(local);
+                    } else if (local != null && row.has("outcome")) {
+                        String outcome = row.get("outcome").getAsString();
+                        if (List.of("target_unavailable", "server_kept").contains(outcome)) {
+                            local.state = OfflineOperation.REJECTED;
+                            local.failure = outcome;
+                            queue.update(local);
+                        }
                     }
                 }
                 save("offline_conflicts", open);

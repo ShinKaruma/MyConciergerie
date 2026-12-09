@@ -48,6 +48,9 @@ public interface APIInterface {
     @DELETE
     Call<JsonObject> deleteOffline(@Url String path, @Header("Idempotency-Key") String key,
                                    @Header("X-Base-Revision") int revision);
+    @GET
+    Call<JsonObject> getOfflineTarget(@Url String relativePath);
+
     @GET("offline-conflicts")
     Call<JsonObject> getOfflineConflicts(@Query("after") int after);
 

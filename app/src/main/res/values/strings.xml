@@ -246,4 +246,17 @@
     <string name="sync_queue_summary">%1$d pending · %2$d conflicts · %3$d rejected</string>
     <string name="sync_edit_proposal">Edit or resubmit dates</string>
     <string name="sync_state_confirmed">Synced</string>
+    <string name="sync_detection_value">Server at detection: %1$s</string>
+    <string name="sync_current_value">Current: %1$s</string>
+    <string name="sync_edit_fields">Edit proposal</string>
+    <string name="sync_invalid_value">Check this value</string>
+    <string name="sync_field_kits">Available kits</string>
+    <string name="sync_field_active">Active (true or false)</string>
+    <string name="sync_field_rate">Price in cents</string>
+    <string name="sync_field_rate_type">Pricing type</string>
+    <string name="sync_field_duration">Estimated minutes</string>
+    <string name="sync_field_name">Name</string>
+    <string name="sync_overlap_outcome">This stay overlaps another booking. Change its dates or discard it.</string>
+    <string name="sync_target_unavailable">The target was removed or is no longer accessible.</string>
+    <string name="sync_server_kept_outcome">The team kept the server version. Discard the local proposal to close it on this phone.</string>
 </resources>
