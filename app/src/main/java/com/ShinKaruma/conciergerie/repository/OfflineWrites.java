@@ -36,8 +36,14 @@ public final class OfflineWrites {
     private final OfflineOperationDao operations;
     private final RentalProjection rentals;
     private final Gson gson = new Gson();
+    private final Runnable requestSync;
 
     public OfflineWrites(Context context, SessionManager session, long generation) {
+        this(context, session, generation, () -> BusinessSync.requestAfterWrite(context.getApplicationContext()));
+    }
+
+    OfflineWrites(Context context, SessionManager session, long generation, Runnable requestSync) {
+        this.requestSync = requestSync;
         this.context = context.getApplicationContext();
         this.session = session;
         this.generation = generation;
@@ -552,7 +558,7 @@ public final class OfflineWrites {
             boolean committed = saved;
             new Handler(Looper.getMainLooper()).post(() -> {
                 if (committed && session.isSessionActive(generation)) {
-                    BusinessSync.requestAfterWrite(context);
+                    requestSync.run();
                 }
                 result.accept(committed);
             });

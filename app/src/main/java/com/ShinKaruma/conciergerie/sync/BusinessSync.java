@@ -9,6 +9,8 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import com.ShinKaruma.conciergerie.network.RateLimitedException;
 import android.util.Log;
 
 import androidx.lifecycle.LiveData;
@@ -41,6 +43,8 @@ public final class BusinessSync {
     private static Run active;
     private static Foreground foreground;
     private static int foregroundScreens;
+    private static Runnable retryWake;
+    private static final long REQUEST_SPACING = 140L;
 
     private BusinessSync() {}
 
@@ -107,6 +111,13 @@ public final class BusinessSync {
                 || app.getSystemService(ConnectivityManager.class).getActiveNetwork() == null) {
             return false;
         }
+        Integer user = sessions.getCurrentUserId();
+        if (user == null) return false;
+        long remaining = retryPreferences(app).getLong("account_" + user, 0) - System.currentTimeMillis();
+        if (remaining > 0) {
+            queueWake(app, remaining);
+            return false;
+        }
         if (active == null || active.generation != generation || active.cancelled) {
             if (active != null) active.stop();
             Run run = new Run(app, sessions, generation);
@@ -119,6 +130,26 @@ public final class BusinessSync {
             active.finished.add(finished);
         }
         return true;
+    }
+
+    private static android.content.SharedPreferences retryPreferences(Context app) {
+        return app.getSharedPreferences("business_retry", Context.MODE_PRIVATE);
+    }
+
+    private static synchronized void queueWake(Context app, long delay) {
+        if (retryWake != null) MAIN.removeCallbacks(retryWake);
+        retryWake = () -> request(app);
+        MAIN.postDelayed(retryWake, Math.min(TimeUnit.DAYS.toMillis(1), Math.max(1000L, delay)));
+    }
+
+    private static void rememberLimit(Run run, RateLimitedException limit) {
+        synchronized (run.session) {
+            if (!run.session.isSessionActive(run.generation)) return;
+            Integer id = run.session.getCurrentUserId();
+            if (id == null) return;
+            retryPreferences(run.context).edit().putLong("account_" + id, limit.retryAtMillis()).commit();
+        }
+        queueWake(run.context, limit.retryAtMillis() - System.currentTimeMillis());
     }
 
     static synchronized void detach(Runnable callback) {
@@ -201,6 +232,7 @@ public final class BusinessSync {
         boolean repeatAfterWrite;
         volatile boolean cancelled;
         volatile Call<?> current;
+        long nextRequestAt;
 
         Run(Context context, SessionManager session, long generation) {
             this.context = context;
@@ -228,6 +260,8 @@ public final class BusinessSync {
                     }
                     repository.refresh(this);
                 }
+            } catch (RateLimitedException limit) {
+                if (!cancelled) rememberLimit(this, limit);
             } catch (IOException | RuntimeException error) {
                 // Leave the last complete sync in Room after a temporary failure.
                 if (!cancelled) Log.d("BusinessSync", "Synchronization did not complete");
@@ -251,11 +285,27 @@ public final class BusinessSync {
             current = call;
             try {
                 checkActive();
+                long wait = nextRequestAt - SystemClock.elapsedRealtime();
+                if (wait > 0) {
+                    try {
+                        // Only the dedicated sync worker paces the batch. OkHttp never waits here.
+                        Thread.sleep(wait);
+                    } catch (InterruptedException error) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("Synchronization interrupted", error);
+                    }
+                }
+                checkActive();
+                nextRequestAt = SystemClock.elapsedRealtime() + REQUEST_SPACING;
                 call.timeout().timeout(20, TimeUnit.SECONDS);
                 Response<T> response = call.execute();
                 if (cancelled || !session.isSessionActive(generation)) {
                     if (response.errorBody() != null) response.errorBody().close();
                     checkActive();
+                }
+                if (response.code() == 429) {
+                    if (response.errorBody() != null) response.errorBody().close();
+                    throw RateLimitedException.from(response.headers().get("Retry-After"), 1);
                 }
                 return response;
             } finally {

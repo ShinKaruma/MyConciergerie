@@ -142,7 +142,7 @@ public class BusinessSyncRepositoryTest {
     @Test
     public void persistsRentalAndCausalEditsAcrossLogoutAndLostResponse() throws Exception {
         refresh(this::fixture);
-        OfflineWrites writes = new OfflineWrites(context, sessions, generation);
+        OfflineWrites writes = new OfflineWrites(context, sessions, generation, () -> {});
         java.time.Instant date = java.time.Instant.parse("2026-12-17T10:00:00Z");
         assertTrue(queue(done -> writes.createRental(11,
                 new com.ShinKaruma.conciergerie.adders.LocationCreateRequest(
@@ -201,9 +201,64 @@ public class BusinessSyncRepositoryTest {
     }
 
     @Test
+    public void aRateLimitedBatchKeepsItsKeysAndResumesWithoutLosingPendingRentals() throws Exception {
+        refresh(this::fixture);
+        OfflineWrites writes = new OfflineWrites(context, sessions, generation, () -> {});
+        var start = java.time.Instant.parse("2026-12-17T10:00:00Z");
+        for (int i = 0; i < 12; ++i) {
+            var date = start.plusSeconds(i * 86_400L);
+            assertTrue(queue(done -> writes.createRental(11,
+                    new com.ShinKaruma.conciergerie.adders.LocationCreateRequest(
+                            11, date, date.plusSeconds(3600), "", "", ""), done)));
+        }
+        var dao = database.offlineOperationDao();
+        var original = dao.projections(8512);
+        var keys = original.stream().map(op -> op.operationId).collect(java.util.stream.Collectors.toList());
+        APIInterface api = new Retrofit.Builder().baseUrl("https://sync.test/api/")
+                .addConverterFactory(GsonConverterFactory.create()).build().create(APIInterface.class);
+        List<String> sent = new ArrayList<>();
+        var sync = new OutboundSync(sessions, generation, api, 17);
+        try {
+            sync.drain(new OutboundSync.Transport() {
+                @Override public <T> retrofit2.Response<T> exchange(retrofit2.Call<T> call) {
+                    sent.add(call.request().header("Idempotency-Key"));
+                    var response = new okhttp3.Response.Builder().request(call.request())
+                            .protocol(Protocol.HTTP_1_1).code(429).message("Fixture")
+                            .header("Retry-After", "1").build();
+                    return retrofit2.Response.error(ResponseBody.create("{}", MediaType.get("application/json")), response);
+                }
+            });
+            fail("The remaining batch must stop on the first 429");
+        } catch (com.ShinKaruma.conciergerie.network.RateLimitedException limited) {
+            assertEquals(List.of(keys.get(0)), sent);
+            var held = dao.projections(8512);
+            assertEquals("RETRY", held.get(0).state);
+            assertEquals("PENDING", held.get(1).state);
+            assertEquals(limited.retryAtMillis(), held.get(0).retryAt);
+            assertTrue(sessions.hasLocalSession());
+            Thread.sleep(Math.max(0, limited.retryAtMillis() - System.currentTimeMillis()) + 15);
+        }
+        sent.clear();
+        sync.drain(new OutboundSync.Transport() {
+            @Override
+            @SuppressWarnings("unchecked")
+            public <T> retrofit2.Response<T> exchange(retrofit2.Call<T> call) {
+                sent.add(call.request().header("Idempotency-Key"));
+                var receipt = new com.google.gson.JsonObject();
+                receipt.addProperty("id", 411 + sent.size());
+                receipt.addProperty("revision", 1);
+                return (retrofit2.Response<T>) retrofit2.Response.success(receipt,
+                        okhttp3.Headers.of("Idempotency-Replayed", "false"));
+            }
+        });
+        assertEquals(keys, sent);
+        assertTrue(dao.projections(8512).stream().allMatch(op -> "CONFIRMED".equals(op.state)));
+    }
+
+    @Test
     public void aFailedProjectionRollsBackItsQueueEntryAndAnExpiredSessionCannotWrite() throws Exception {
         refresh(this::fixture);
-        OfflineWrites writes = new OfflineWrites(context, sessions, generation);
+        OfflineWrites writes = new OfflineWrites(context, sessions, generation, () -> {});
         var date = java.time.Instant.parse("2026-12-17T10:00:00Z");
         var request = new com.ShinKaruma.conciergerie.adders.LocationCreateRequest(
                 11, date, date.plusSeconds(3600), "", "", "");
@@ -225,7 +280,7 @@ public class BusinessSyncRepositoryTest {
     @Test
     public void deletingAnUnsentRentalCancelsItsCreationAndEdits() throws Exception {
         refresh(this::fixture);
-        OfflineWrites writes = new OfflineWrites(context, sessions, generation);
+        OfflineWrites writes = new OfflineWrites(context, sessions, generation, () -> {});
         var date = java.time.Instant.parse("2026-12-17T10:00:00Z");
         assertTrue(queue(done -> writes.createRental(11, new com.ShinKaruma.conciergerie.adders.LocationCreateRequest(
                 11, date, date.plusSeconds(3600), "", "", ""), done)));
@@ -242,7 +297,7 @@ public class BusinessSyncRepositoryTest {
     @Test
     public void correctsAnOverlappingCreationWithoutLosingItsTenantOrDependentService() throws Exception {
         refresh(this::fixture);
-        OfflineWrites writes = new OfflineWrites(context, sessions, generation);
+        OfflineWrites writes = new OfflineWrites(context, sessions, generation, () -> {});
         var original = java.time.Instant.parse("2026-12-17T10:00:00Z");
         assertTrue(queue(done -> writes.createRental(11, new com.ShinKaruma.conciergerie.adders.LocationCreateRequest(
                 11, original, original.plusSeconds(3600), "Fictif", "Camille", ""), done)));
@@ -275,7 +330,7 @@ public class BusinessSyncRepositoryTest {
     @Test
     public void queuedRemovalSurvivesFreshServerSnapshot() throws Exception {
         refresh(this::fixture);
-        OfflineWrites writes = new OfflineWrites(context, sessions, generation);
+        OfflineWrites writes = new OfflineWrites(context, sessions, generation, () -> {});
         assertTrue(queue(done -> writes.deleteRental(101, done)));
         assertNull(database.scheduleSnapshotDao().find("location/101"));
         refresh(this::fixture);

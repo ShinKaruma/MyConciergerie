@@ -23,6 +23,7 @@ public class AuthInterceptor implements Interceptor {
         if (initial.generation != generation) {
             throw new IOException("Obsolete authentication client");
         }
+        refresh.checkRateLimit(initial.generation);
         if (initial.accessToken != null && JwtUtils.isExpired(initial.accessToken)) {
             String renewed = renew(initial);
             return proceed(chain, initial.generation, renewed);
@@ -47,8 +48,12 @@ public class AuthInterceptor implements Interceptor {
             if (current.refreshToken == null) {
                 throw new IOException("Session has no refresh token");
             }
+            refresh.checkRateLimit(initial.generation);
             TokenRefreshService.Result result = refresh.refresh(current.refreshToken);
             ensureCurrent(initial.generation);
+            if (result.outcome() == TokenRefreshService.Outcome.RATE_LIMITED) {
+                throw refresh.limit(initial.generation, result.retryAfter());
+            }
             if (result.outcome() == TokenRefreshService.Outcome.REJECTED) {
                 sessions.revokeIfCurrent(current);
                 throw new IOException("Session rejected by the server");
@@ -63,6 +68,7 @@ public class AuthInterceptor implements Interceptor {
 
     private Response proceed(Chain chain, long generation, String token) throws IOException {
         ensureCurrent(generation);
+        refresh.checkRateLimit(generation);
         Request.Builder request = chain.request().newBuilder().removeHeader("Authorization");
         if (token != null) request.header("Authorization", "Bearer " + token);
 
@@ -71,6 +77,12 @@ public class AuthInterceptor implements Interceptor {
             response.close();
             throw new IOException("Obsolete authentication session");
         }
+        if (response.code() == 429) {
+            String retryAfter = response.header("Retry-After");
+            response.close();
+            throw refresh.limit(generation, retryAfter);
+        }
+        if (response.isSuccessful()) refresh.resetRateLimit(generation);
         if (response.isSuccessful() && !"GET".equals(chain.request().method())) {
             sessions.recordWrite(generation);
         }
