@@ -17,7 +17,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.MyConciergerie"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="${concierwayAllowCleartext}">
         <service
             android:name=".sync.BusinessSyncJob"
             android:exported="false"

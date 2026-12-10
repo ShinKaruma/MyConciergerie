@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -11,8 +13,19 @@ val releaseSigning = listOf(
     "CONCIERWAY_KEY_PASSWORD",
 ).associateWith { providers.environmentVariable(it).orNull }
 
+val releaseApiUrl = providers.environmentVariable("CONCIERWAY_API_BASE_URL").orNull
+val signedRelease = releaseSigning.values.any { it != null }
+
+if (releaseApiUrl != null || signedRelease) {
+    val endpoint = releaseApiUrl?.let { runCatching { URI(it) }.getOrNull() }
+    require(endpoint?.scheme == "https" && endpoint.host != null && endpoint.rawPath.endsWith("/") &&
+        endpoint.rawUserInfo == null && endpoint.rawQuery == null && endpoint.rawFragment == null) {
+        "Set CONCIERWAY_API_BASE_URL to an HTTPS base URL ending in /."
+    }
+}
+
 android {
-    if (releaseSigning.values.any { it != null }) {
+    if (signedRelease) {
         val missing = releaseSigning.filterValues { it.isNullOrBlank() }.keys
         require(missing.isEmpty()) { "Missing signing settings: ${missing.joinToString()}" }
         val keystore = file(releaseSigning.getValue("CONCIERWAY_KEYSTORE")!!)
@@ -49,7 +62,14 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("String", "API_BASE_URL", "\"http://192.168.3.128:8080/api/\"")
+            manifestPlaceholders["concierwayAllowCleartext"] = "true"
+        }
         release {
+            val endpoint = releaseApiUrl ?: "https://concierway.invalid/api/"
+            buildConfigField("String", "API_BASE_URL", "\"$endpoint\"")
+            manifestPlaceholders["concierwayAllowCleartext"] = "false"
             signingConfig = signingConfigs.findByName("distribution")
             isMinifyEnabled = false
             proguardFiles(
@@ -63,6 +83,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
     buildFeatures {
+        buildConfig = true
         viewBinding = true
         compose = true
     }

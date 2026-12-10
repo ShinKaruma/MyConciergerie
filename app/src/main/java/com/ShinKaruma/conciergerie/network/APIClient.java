@@ -2,6 +2,8 @@ package com.ShinKaruma.conciergerie.network;
 
 import android.content.Context;
 
+import com.ShinKaruma.conciergerie.BuildConfig;
+
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import retrofit2.Retrofit;
@@ -10,7 +12,6 @@ import retrofit2.converter.gson.GsonConverterFactory;
 
 public class APIClient {
 
-    private static final String BASE_URL = "http://192.168.3.128:8080/api/";
 
     private static final TokenRefreshService REFRESH = new TokenRefreshService(AuthApiClient.getInstance());
 
@@ -33,7 +34,7 @@ public class APIClient {
                 .build();
 
         return new Retrofit.Builder()
-                .baseUrl(BASE_URL)
+                .baseUrl(BuildConfig.API_BASE_URL)
                 .addConverterFactory(GsonConverterFactory.create())
                 .client(client)
                 .build()
