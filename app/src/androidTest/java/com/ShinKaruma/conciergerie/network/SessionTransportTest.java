@@ -109,6 +109,52 @@ public class SessionTransportTest {
         assertEquals(Integer.valueOf(51), sessions.getCurrentUserId());
     }
 
+    @Test
+    public void businessLimitDoesNotRefreshOrRevokeAndThenResumes() throws Exception {
+        String valid = "header.eyJleHAiOjQxMDI0NDQ4MDB9.signature";
+        assertTrue(sessions.replaceTokens(sessions.snapshot(), new TokenPair(valid, "previous-refresh")));
+        AtomicInteger requests = new AtomicInteger();
+        OkHttpClient client = client(this::unexpectedRequest, chain -> {
+            if (requests.getAndIncrement() == 0) {
+                return response(chain, 429, "{}").newBuilder().header("Retry-After", "1").build();
+            }
+            return response(chain, 200, "{}");
+        });
+        long deadline = expectRateLimit(client);
+        assertEquals(deadline, expectRateLimit(client));
+        assertEquals(1, requests.get());
+        assertTrue(sessions.hasLocalSession());
+        assertEquals(valid, sessions.getAccessToken());
+        Thread.sleep(Math.max(0, deadline - System.currentTimeMillis()) + 15);
+        try (okhttp3.Response resumed = client.newCall(REQUEST).execute()) {
+            assertEquals(200, resumed.code());
+        }
+        assertEquals(2, requests.get());
+    }
+
+    @Test
+    public void limitedRefreshKeepsTheSessionAndSuppressesAnotherAttempt() throws Exception {
+        AtomicInteger refreshes = new AtomicInteger();
+        OkHttpClient client = client(chain -> {
+            refreshes.incrementAndGet();
+            return response(chain, 429, "{}").newBuilder().header("Retry-After", "3").build();
+        }, this::unexpectedRequest);
+        long deadline = expectRateLimit(client);
+        assertEquals(deadline, expectRateLimit(client));
+        assertEquals(1, refreshes.get());
+        assertTrue(sessions.hasLocalSession());
+        assertEquals("previous-refresh", sessions.getRefreshToken());
+    }
+
+    private static long expectRateLimit(OkHttpClient client) throws IOException {
+        try (okhttp3.Response ignored = client.newCall(REQUEST).execute()) {
+            fail("Expected the rate limit");
+            return 0;
+        } catch (RateLimitedException error) {
+            return error.retryAtMillis();
+        }
+    }
+
     private OkHttpClient client(Interceptor refresh, Interceptor api) {
         AuthApi auth = new Retrofit.Builder().baseUrl("https://session.test/api/")
                 .client(new OkHttpClient.Builder().addInterceptor(refresh).build())

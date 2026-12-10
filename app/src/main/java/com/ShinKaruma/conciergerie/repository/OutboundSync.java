@@ -5,6 +5,7 @@ import static com.ShinKaruma.conciergerie.database.OfflineOperation.*;
 import com.ShinKaruma.conciergerie.database.OfflineOperation;
 import com.ShinKaruma.conciergerie.database.OfflineOperationDao;
 import com.ShinKaruma.conciergerie.network.APIInterface;
+import com.ShinKaruma.conciergerie.network.RateLimitedException;
 import com.ShinKaruma.conciergerie.network.SessionManager;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -74,6 +75,20 @@ public final class OutboundSync {
             Response<JsonObject> result;
             try {
                 result = transport.exchange(call);
+                if (result.code() == 429) {
+                    if (result.errorBody() != null) result.errorBody().close();
+                    throw RateLimitedException.from(result.headers().get("Retry-After"), operation.attempts);
+                }
+            } catch (RateLimitedException limit) {
+                synchronized (session) {
+                    checkSession();
+                    operation.state = RETRY;
+                    operation.failure = "http_429";
+                    operation.retryAt = limit.retryAtMillis();
+                    dao.update(operation);
+                }
+                // A shared account or gateway quota applies to subsequent operations too.
+                throw limit;
             } catch (IOException | RuntimeException error) {
                 synchronized (session) {
                     checkSession();
@@ -169,7 +184,7 @@ public final class OutboundSync {
             }
             return;
         }
-        if (status == 401 || status == 408 || status == 425 || status == 429 || status >= 500) {
+        if (status == 401 || status == 408 || status == 425 || status >= 500) {
             retry(operation, "http_" + status);
         } else {
             operation.state = status == 409 || status == 412 ? CONFLICT : REJECTED;
