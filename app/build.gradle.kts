@@ -1,10 +1,22 @@
 import java.net.URI
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+val localProperties = Properties().apply {
+    val propertiesFile = rootProject.file("local.properties")
+    if (propertiesFile.isFile) {
+        propertiesFile.inputStream().use { load(it) }
+    }
+}
+
+val debugApiUrl = localProperties.getProperty(
+    "concierway.debug.api.url",
+    "http://192.168.3.128:8080/api/"
+)
 
 val releaseSigning = listOf(
     "CONCIERWAY_KEYSTORE",
@@ -63,7 +75,11 @@ android {
 
     buildTypes {
         debug {
-            buildConfigField("String", "API_BASE_URL", "\"http://192.168.3.128:8080/api/\"")
+            buildConfigField(
+                "String",
+                "API_BASE_URL",
+                "\"$debugApiUrl\""
+            )
             manifestPlaceholders["concierwayAllowCleartext"] = "true"
         }
         release {
