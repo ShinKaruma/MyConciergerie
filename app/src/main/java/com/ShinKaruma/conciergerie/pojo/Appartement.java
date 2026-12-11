@@ -7,6 +7,7 @@ import java.util.List;
 public class Appartement {
     @SerializedName("id")
     private int id = 0;
+    private int revision;
     private Proprietaire proprietaire;
     private String nom;
     private String lieu;

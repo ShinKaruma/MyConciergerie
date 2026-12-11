@@ -4,6 +4,16 @@ public class LocationService {
     private int id;
     private Service service;
     private int quantite;
+    private String nomServiceApplique;
+    private String statut;
+
+    public String getNomServiceApplique() {
+        return nomServiceApplique;
+    }
+
+    public String getStatut() {
+        return statut;
+    }
 
     public LocationService(int id, Service service, int quantite) {
         this.id = id;

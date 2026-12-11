@@ -8,6 +8,18 @@ import java.nio.charset.StandardCharsets;
 
 public class JwtUtils {
 
+    static long issuedAtMillis(String jwt) {
+        try {
+            String[] parts = jwt.split("\\.");
+            if (parts.length != 3) return 0;
+            byte[] payload = Base64.decode(parts[1], Base64.URL_SAFE);
+            return Math.multiplyExact(
+                    new JSONObject(new String(payload, StandardCharsets.UTF_8)).getLong("iat"), 1000);
+        } catch (Exception error) {
+            return 0;
+        }
+    }
+
     public static boolean isExpired(String jwt) {
         try {
             String[] parts = jwt.split("\\.");

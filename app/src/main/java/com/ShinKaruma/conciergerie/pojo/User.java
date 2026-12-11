@@ -9,6 +9,11 @@ public class User {
     private String telephone;
     private String typeUser;
     private Conciergerie conciergerie;
+    private Proprietaire proprietaire;
+
+    public Proprietaire getProprietaire() {
+        return proprietaire;
+    }
 
 
     public User(Integer id, String email, String password, String nom, String prenom,String type, String telephone, Conciergerie conciergerie) {

@@ -1,7 +1,5 @@
 package com.ShinKaruma.conciergerie.cardAdapters;
 
-import static androidx.core.content.ContentProviderCompat.requireContext;
-
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -10,22 +8,27 @@ import android.widget.TextView;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.ShinKaruma.conciergerie.R;
-import com.ShinKaruma.conciergerie.pojo.Appartement;
+import com.ShinKaruma.conciergerie.database.AppartementEntity;
 import com.google.android.material.card.MaterialCardView;
 
 import java.util.List;
 
 public class AppartementAdapter extends RecyclerView.Adapter<AppartementAdapter.ViewHolder> {
-    private List<Appartement> appartements;
-    private OnItemClickListener listener;
+    private List<AppartementEntity> appartements;
+    private final OnItemClickListener listener;
 
     public interface OnItemClickListener {
-        void onItemClick(Appartement appartement, View sharedView);
+        void onItemClick(AppartementEntity appartement, View sharedView);
     }
 
-    public AppartementAdapter(List<Appartement> appartements, OnItemClickListener listener) {
+    public AppartementAdapter(List<AppartementEntity> appartements, OnItemClickListener listener) {
         this.appartements = appartements;
         this.listener = listener;
+    }
+
+    public void setAppartements(List<AppartementEntity> appartements) {
+        this.appartements = appartements;
+        notifyDataSetChanged();
     }
 
     @Override
@@ -37,20 +40,20 @@ public class AppartementAdapter extends RecyclerView.Adapter<AppartementAdapter.
 
     @Override
     public void onBindViewHolder(ViewHolder holder, int position) {
-        Appartement appart = appartements.get(position);
+        AppartementEntity appart = appartements.get(position);
 
 
-        holder.nom.setText(appart.getNom());
-        holder.lieu.setText(appart.getAdresse());
-        holder.nomProprio.setText(appart.getProprietaire().toString());
-        String kits = holder.itemView.getContext().getString(R.string.kit_count) + appart.getNbKitsDispo() ;
+        holder.nom.setText(appart.name);
+        holder.lieu.setText(appart.address);
+        holder.nomProprio.setText(appart.ownerName);
+        String kits = holder.itemView.getContext().getString(R.string.kit_count) + appart.kitsAvailable ;
 
         holder.kits.setText(kits);
 
 
 
 
-        if (appart.isOccupe()) {
+        if (appart.occupied) {
             holder.status.setText(R.string.appartement_status_rented);
             holder.status.setTextColor(holder.itemView.getContext().getColor(R.color.appartBusy));
         } else {

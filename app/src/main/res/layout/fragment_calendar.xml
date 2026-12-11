@@ -5,33 +5,58 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:paddingHorizontal="16dp"
+    android:paddingTop="12dp">
 
-    <!-- CalendarView Kizitonwose -->
+    <TextView
+        android:id="@+id/tvCalendarMonth"
+        android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:accessibilityHeading="true"
+        android:textAppearance="?attr/textAppearanceHeadline6"
+        android:textStyle="bold" />
+
     <com.kizitonwose.calendar.view.CalendarView
         android:id="@+id/calendarView"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="16dp"
-        app:cv_dayViewResource="@layout/item_calendar_day"/>
+    android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        app:cv_dayViewResource="@layout/item_calendar_day" />
 
-    <!-- Titre liste événements du jour -->
+    <View
+        android:layout_width="match_parent"
+    android:layout_height="1dp"
+        android:layout_marginBottom="12dp"
+        android:background="?attr/colorControlHighlight"
+        android:importantForAccessibility="no" />
+
     <TextView
         android:id="@+id/tvDayEventsTitle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Événements du jour"
-        android:textSize="18sp"
-        android:textStyle="bold"
-        android:layout_marginBottom="8dp" />
+        android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:accessibilityHeading="true"
+        android:textAppearance="?attr/textAppearanceSubtitle1"
+        android:textColor="?attr/colorPrimary"
+        android:textStyle="bold" />
 
-    <!-- Liste des événements pour le jour sélectionné -->
+    <TextView
+        android:id="@+id/calendarStatus"
+        android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+        android:paddingVertical="8dp"
+        android:textAppearance="?attr/textAppearanceBody2"
+        android:textColor="?android:attr/textColorSecondary"
+        android:visibility="gone" />
+
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerDayEvents"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
+    android:layout_height="0dp"
         android:layout_weight="1"
         android:clipToPadding="false"
+        android:paddingBottom="12dp"
         android:scrollbars="vertical" />
 
 </LinearLayout>

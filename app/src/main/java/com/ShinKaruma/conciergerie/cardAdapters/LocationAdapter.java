@@ -1,8 +1,5 @@
 package com.ShinKaruma.conciergerie.cardAdapters;
 
-
-import android.content.Context;
-import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -12,17 +9,26 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.ShinKaruma.conciergerie.R;
-import com.ShinKaruma.conciergerie.pojo.Location;
+import com.ShinKaruma.conciergerie.database.LocationEntity;
 
+import java.text.SimpleDateFormat;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
+import java.util.function.IntConsumer;
 
 public class LocationAdapter extends RecyclerView.Adapter<LocationAdapter.LocationViewHolder> {
+    private List<LocationEntity> locations = Collections.emptyList();
+    private final IntConsumer openLocation;
 
-    private final List<Location> locations;
+    public LocationAdapter(IntConsumer openLocation) {
+        this.openLocation = openLocation;
+    }
 
-    public LocationAdapter(List<Location> locations) {
+    public void setLocations(List<LocationEntity> locations) {
         this.locations = locations;
+        notifyDataSetChanged();
     }
 
     @NonNull
@@ -35,31 +41,36 @@ public class LocationAdapter extends RecyclerView.Adapter<LocationAdapter.Locati
 
     @Override
     public void onBindViewHolder(@NonNull LocationViewHolder holder, int position) {
-        Location location = locations.get(position);
-        Context context = holder.tvLocataire.getContext();
-
-
-        if (location.getLocataire() != null) {
-            holder.tvLocataire.setText(location.getLocataire().toString());
-        }else{
-
-            holder.tvLocataire.setText(context.getString(R.string.no_locataire_name));
-        }
-
-
-        holder.tvDates.setText(location.getDateDebutString() + " - " + location.getDateFinString());
-
+        LocationEntity location = locations.get(position);
+        showTenant(holder.tvLocataire, location);
+        holder.tvDates.setText(formatDates(location));
+        holder.itemView.setOnClickListener(location.serverId != 0 ? v -> openLocation.accept(location.serverId) : null);
+        holder.itemView.setClickable(location.serverId != 0);
 
         Date now = new Date();
-        String statut;
-        if (location.isActive()) {
-            statut = context.getString(R.string.location_status_active);
-        } else if (location.getDateDebut().after(now)) { // futur
-            statut = context.getString(R.string.location_status_future);
+        if (location.isActiveAt(now)) {
+            holder.tvStatut.setText(R.string.location_status_active);
+        } else if (location.startDate != null && location.startDate.after(now)) {
+            holder.tvStatut.setText(R.string.location_status_future);
         } else {
-            statut = context.getString(R.string.location_status_past);
+            holder.tvStatut.setText(R.string.location_status_past);
         }
-        holder.tvStatut.setText(statut);
+    }
+
+    public static void showTenant(TextView view, LocationEntity location) {
+        if (location.tenantName == null) {
+            view.setText(R.string.no_locataire_name);
+        } else {
+            view.setText(location.tenantName);
+        }
+    }
+
+    public static String formatDates(LocationEntity location) {
+        if (location.startDate == null || location.endDate == null) {
+            return "";
+        }
+        SimpleDateFormat formatter = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault());
+        return formatter.format(location.startDate) + " - " + formatter.format(location.endDate);
     }
 
     @Override
@@ -68,9 +79,11 @@ public class LocationAdapter extends RecyclerView.Adapter<LocationAdapter.Locati
     }
 
     static class LocationViewHolder extends RecyclerView.ViewHolder {
-        TextView tvLocataire, tvDates, tvStatut;
+        final TextView tvLocataire;
+        final TextView tvDates;
+        final TextView tvStatut;
 
-        public LocationViewHolder(@NonNull View itemView) {
+        LocationViewHolder(@NonNull View itemView) {
             super(itemView);
             tvLocataire = itemView.findViewById(R.id.tvLocataire);
             tvDates = itemView.findViewById(R.id.tvDates);

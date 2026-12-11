@@ -1,6 +1,7 @@
 package com.ShinKaruma.conciergerie.adders;
 
 import com.ShinKaruma.conciergerie.pojo.Proprietaire;
+import com.google.gson.annotations.SerializedName;
 
 public class AppartementCreateDTO {
 
@@ -10,6 +11,7 @@ public class AppartementCreateDTO {
     private String numero;
     private String codeCle;
     private String codePorte;
+    @SerializedName("nbKitDispo")
     private int nbKitsDispo = 0;
 
     public AppartementCreateDTO(Proprietaire proprietaireId, String nom, String lieu, String numero, String codeCle, String codePorte, int nbKitsDispo) {
