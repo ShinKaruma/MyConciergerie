@@ -43,7 +43,7 @@
                 android:id="@+id/locationApartment"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textAppearance="?attr/textAppearanceHeadlineSmall" />
+                android:textAppearance="?attr/textAppearanceHeadline5" />
             <TextView
                 android:id="@+id/locationTenant"
                 android:layout_width="match_parent"
@@ -64,7 +64,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
                 android:text="@string/location_services"
-                android:textAppearance="?attr/textAppearanceTitleMedium" />
+                android:textAppearance="?attr/textAppearanceSubtitle1" />
             <TextView
                 android:id="@+id/locationNoServices"
                 android:layout_width="match_parent"

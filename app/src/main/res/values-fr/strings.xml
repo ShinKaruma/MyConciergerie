@@ -9,6 +9,7 @@
     <string name="login_failed">Erreur lors de la connexion</string>
     <string name="lbl_owner">Propriétaire</string>
     <string name="name">Nom</string>
+    <string name="invalid_password">Le mot de passe doit contenir au moins 6 caractères.</string>
     <string name="surname">Prenom</string>
     <string name="phone">Telephone</string>
     <string name="code_synchro">Code Conciergerie</string>
@@ -22,7 +23,7 @@
     <string name="error_api_access">Une erreur est arrivee, veuillez contacter le support</string>
     <string name="auth_success">Authentification reussie</string>
     <string name="register_success">Le compte a bien ete cree, veuillez vous connecter</string>
-    <string name="error_account_creation">L\'email existe deja</string>
+    <string name="error_account_creation">Impossible de finaliser votre inscription.</string>
     <string name="auth_title">Authentification</string>
     <string name="add_appartement">Ajouter un Appartement</string>
     <string name="add_rental">Ajouter une Location</string>
@@ -220,4 +221,7 @@
     <string name="sync_overlap_outcome">Ce séjour chevauche une autre location. Modifiez ses dates ou abandonnez la proposition.</string>
     <string name="sync_target_unavailable">L’élément a été supprimé ou n’est plus accessible.</string>
     <string name="sync_server_kept_outcome">La version serveur a été conservée. Abandonnez la proposition locale pour la retirer de ce téléphone.</string>
+    <string name="registration_unavailable">Code de synchronisation invalide ou inscriptions indisponibles.</string>
+    <string name="registration_invalid">Veuillez vérifier les informations saisies.</string>
+    <string name="registration_try_later">Trop de tentatives. Veuillez réessayer ultérieurement.</string>
 </resources>

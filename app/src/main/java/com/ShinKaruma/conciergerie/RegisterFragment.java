@@ -138,19 +138,41 @@ public class RegisterFragment extends Fragment {
         call.enqueue(new Callback<>() {
             @Override
             public void onResponse(Call<T> request, Response<T> response) {
-                int message = response.isSuccessful() ? R.string.registration_check_email : R.string.error_account_creation;
-                try (okhttp3.ResponseBody problem = response.errorBody()) {
-                    if (response.code() == 409 && problem != null && problem.string().contains("concierge_quota_reached")) {
-                        message = R.string.registration_quota_full;
+                int message = response.isSuccessful()
+                        ? R.string.registration_check_email
+                        : R.string.error_account_creation;
+
+                if (!response.isSuccessful()) {
+                    try (okhttp3.ResponseBody problem = response.errorBody()) {
+                        if (problem != null) {
+                            String error = new org.json.JSONObject(problem.string())
+                                    .optString("error");
+
+                            switch (error) {
+                                case "registration_unavailable":
+                                    message = R.string.registration_unavailable;
+                                    break;
+
+                                case "concierge_quota_reached":
+                                    message = R.string.registration_quota_full;
+                                    break;
+
+                                case "invalid_registration":
+                                    message = R.string.registration_invalid;
+                                    break;
+
+                                case "try_later":
+                                    message = R.string.registration_try_later;
+                                    break;
+                            }
+                        }
+                    } catch (java.io.IOException | org.json.JSONException ignored) {
+                        // Conservation du message générique.
                     }
-                } catch (java.io.IOException ignored) {}
-                if (getView() != view) return;
-                submit.setEnabled(true);
-                if (response.isSuccessful()) {
-                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                            .setMessage(message).setPositiveButton(android.R.string.ok, null).show();
-                } else {
-                    ((TextView) view.findViewById(R.id.lblErrorRegister)).setText(message);
+
+                    if (response.code() == 429) {
+                        message = R.string.registration_try_later;
+                    }
                 }
             }
 

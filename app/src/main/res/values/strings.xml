@@ -68,7 +68,7 @@
     <string name="error_api_access">Something wrong happened, please contact the support</string>
     <string name="auth_success">Authentification Success</string>
     <string name="register_success">Account has been created, please login</string>
-    <string name="error_account_creation">Email already exists</string>
+    <string name="error_account_creation">Impossible to complete registration.</string>
     <string name="auth_title">Authentication</string>
     <string name="add_appartement">Add an Appartment</string>
     <string name="add_rental">Add a Rental</string>
@@ -267,4 +267,7 @@
     <string name="sync_overlap_outcome">This stay overlaps another booking. Change its dates or discard it.</string>
     <string name="sync_target_unavailable">The target was removed or is no longer accessible.</string>
     <string name="sync_server_kept_outcome">The team kept the server version. Discard the local proposal to close it on this phone.</string>
+    <string name="registration_unavailable">Synchro code is incorrect or registration is not available.</string>
+    <string name="registration_invalid">Please check the entered information.</string>
+    <string name="registration_try_later">Too many attempts. Please try again later.</string>
 </resources>

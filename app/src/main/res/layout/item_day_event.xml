@@ -66,7 +66,7 @@
             android:layout_marginStart="12dp"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_schedule_chevron"
-            android:tint="?android:attr/textColorSecondary" />
+            app:tint="?android:attr/textColorSecondary" />
 
     </LinearLayout>
 
