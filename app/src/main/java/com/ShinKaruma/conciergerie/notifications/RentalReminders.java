@@ -34,6 +34,7 @@ public final class RentalReminders {
     private static final String CHANNEL = "rental_reminders";
     private static final String NOTIFICATION_TAG = "rental_reminder:";
     private static final String PREFERENCES = "rental_reminder_receipts";
+    private static final String FIRST_EARLY_REMINDER_DAY = "first_j7_delivery_day";
     private static final DateTimeFormatter DATE_TIME =
             DateTimeFormatter.ofLocalizedDateTime(FormatStyle.LONG, FormatStyle.SHORT);
 
@@ -41,6 +42,7 @@ public final class RentalReminders {
     }
 
     public static void ensureScheduled(Context context) {
+        prepareSchedule(context);
         SessionManager session = SessionManager.getInstance(context);
         synchronized (session) {
             Integer userId = session.getCurrentUserId();
@@ -64,12 +66,7 @@ public final class RentalReminders {
                 NotificationManager manager = context.getSystemService(NotificationManager.class);
                 String identity = reminderId + ":";
                 String prefix = NOTIFICATION_TAG + identity;
-                SharedPreferences receipts = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
-                String sentKey = "account_" + userId + "_sent";
-                Set<String> sent = new HashSet<>(receipts.getStringSet(sentKey, java.util.Collections.emptySet()));
-                if (sent.removeIf(key -> key.startsWith(identity))) {
-                    receipts.edit().putStringSet(sentKey, sent).apply();
-                }
+                // Retain same-day delivery receipts when a rental changes.
                 for (StatusBarNotification notification : manager.getActiveNotifications()) {
                     if (notification.getTag() != null && notification.getTag().startsWith(prefix)) {
                         manager.cancel(notification.getTag(), notification.getId());
@@ -110,6 +107,50 @@ public final class RentalReminders {
         }
     }
 
+    static synchronized LocalDate prepareSchedule(Context context) {
+        SharedPreferences receipts = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
+        long firstDay = receipts.getLong(FIRST_EARLY_REMINDER_DAY, Long.MIN_VALUE);
+        if (firstDay != Long.MIN_VALUE) return LocalDate.ofEpochDay(firstDay);
+
+        NotificationManager notifications = context.getSystemService(NotificationManager.class);
+        NotificationChannel channel = notifications.getNotificationChannel(CHANNEL);
+        if (channel != null) {
+            channel.setDescription(context.getString(R.string.reminder_channel_description));
+            notifications.createNotificationChannel(channel);
+        }
+        for (StatusBarNotification notification : notifications.getActiveNotifications()) {
+            String tag = notification.getTag();
+            if (tag != null && tag.startsWith(NOTIFICATION_TAG) && tag.endsWith(":5")) {
+                notifications.cancel(tag, notification.getId());
+            }
+        }
+
+        ZonedDateTime installed = ZonedDateTime.now(RentalReminderPlan.ZONE);
+        try {
+            long updated = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
+            if (updated > 0) installed = java.time.Instant.ofEpochMilli(updated).atZone(RentalReminderPlan.ZONE);
+        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+            // The current time is a conservative fallback.
+        }
+        LocalDate first = RentalReminderPlan.firstEarlyReminderDay(installed);
+        receipts.edit().putLong(FIRST_EARLY_REMINDER_DAY, first.toEpochDay()).apply();
+        return first;
+    }
+
+    public static void cancelObsolete(Context context,
+                                      List<com.ShinKaruma.conciergerie.pojo.PlanningDaySummary> planning) {
+        if (planning == null) return;
+        LocalDate today = LocalDate.now(RentalReminderPlan.ZONE);
+        Set<String> valid = RentalReminderPlan.validKeys(today, planning);
+        NotificationManager notifications = context.getSystemService(NotificationManager.class);
+        for (StatusBarNotification notification : notifications.getActiveNotifications()) {
+            String tag = notification.getTag();
+            if (tag != null && tag.startsWith(NOTIFICATION_TAG) && !valid.contains(tag.substring(NOTIFICATION_TAG.length()))) {
+                notifications.cancel(tag, notification.getId());
+            }
+        }
+    }
+
     static boolean canNotify(Context context) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         NotificationChannel channel = manager.getNotificationChannel(CHANNEL);
@@ -128,6 +169,7 @@ public final class RentalReminders {
         channel.setDescription(context.getString(R.string.reminder_channel_description));
         manager.createNotificationChannel(channel);
 
+        LocalDate firstEarlyReminderDay = prepareSchedule(context);
         SharedPreferences receipts = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
         String accountKey = "account_" + account;
         String dateKey = accountKey + "_date";
@@ -145,6 +187,7 @@ public final class RentalReminders {
         Set<String> active = new HashSet<>();
         for (StatusBarNotification notification : manager.getActiveNotifications()) active.add(notification.getTag());
         for (RentalReminderPlan.Reminder reminder : due) {
+            if (reminder.leadDays == RentalReminderPlan.EARLY_DAYS && today.isBefore(firstEarlyReminderDay)) continue;
             String tag = NOTIFICATION_TAG + reminder.key;
             boolean firstDelivery = sent.add(reminder.key);
             if (!firstDelivery && !active.contains(tag)) continue;

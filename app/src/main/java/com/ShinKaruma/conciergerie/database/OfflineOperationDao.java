@@ -31,7 +31,8 @@ public interface OfflineOperationDao {
     OfflineOperation latest(int user, String entity, int id);
 
     @Query("SELECT * FROM offline_operations WHERE userId = :user AND agencyId = :agency "
-            + "AND state IN ('PENDING','RETRY','SENDING') AND retryAt <= :now ORDER BY sequence")
+            + "AND state IN ('PENDING','RETRY','SENDING') AND retryAt <= :now "
+            + "ORDER BY CASE WHEN entity = 'proprietaires' THEN 0 ELSE 1 END, sequence")
     List<OfflineOperation> ready(int user, int agency, long now);
 
     @Query("UPDATE offline_operations SET state = 'ABANDONED', failure = 'agency_changed', projected = 0 "

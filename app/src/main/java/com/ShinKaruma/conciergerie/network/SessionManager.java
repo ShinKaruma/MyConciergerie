@@ -30,6 +30,7 @@ public class SessionManager {
     private long sessionGeneration;
     private long writeRevision;
     private boolean loginPending;
+    private String directoryScope;
 
     SessionManager(Context context) {
         appContext = context.getApplicationContext();
@@ -40,6 +41,7 @@ public class SessionManager {
         bootCount = readBootCount(appContext);
         offlineAnchor = saved.anchor();
         warningHour = saved.warningHour();
+        directoryScope = saved.directoryScope() == null ? newDirectoryScope() : saved.directoryScope();
         if (offlineAnchor == null && tokens != null) {
             long issued = JwtUtils.issuedAtMillis(tokens.getAccessToken());
             if (issued > 0) offlineAnchor = new OfflineAccess.Anchor(issued, 0, -1);
@@ -96,7 +98,7 @@ public class SessionManager {
 
     private boolean store(TokenPair newTokens, Integer userId, OfflineAccess.Anchor anchor, int warned) {
         try {
-            vault.save(new SessionVault.State(newTokens, userId, anchor, warned));
+            vault.save(new SessionVault.State(newTokens, userId, anchor, warned, directoryScope));
             tokens = newTokens;
             offlineAnchor = anchor;
             warningHour = warned;
@@ -199,6 +201,10 @@ public class SessionManager {
             clear();
             return false;
         }
+        if (currentUser != null && (!Objects.equals(currentUser.getType(), user.getType())
+                || agencyId(currentUser) != agencyId(user))) {
+            directoryScope = newDirectoryScope();
+        }
         OfflineAccess.Anchor verified = now();
         if (!store(tokens, user.getId(), verified, 0)) return false;
         if (currentUserId == null) {
@@ -212,6 +218,18 @@ public class SessionManager {
 
     public synchronized boolean isSessionActive(long generation) {
         return generation == sessionGeneration && currentUserId != null && !loginPending;
+    }
+
+    public synchronized String getDirectoryScope(long generation) {
+        return isSessionActive(generation) && !requiresOnlineVerification() ? directoryScope : null;
+    }
+
+    private static int agencyId(User user) {
+        return user.getConciergerie() == null ? 0 : user.getConciergerie().getId();
+    }
+
+    private static String newDirectoryScope() {
+        return java.util.UUID.randomUUID().toString();
     }
 
     public synchronized long getWriteRevision() {
@@ -232,6 +250,7 @@ public class SessionManager {
 
     public synchronized void clear() {
         sessionGeneration++;
+        directoryScope = newDirectoryScope();
         loginPending = false;
         currentUser = null;
         currentUserId = null;

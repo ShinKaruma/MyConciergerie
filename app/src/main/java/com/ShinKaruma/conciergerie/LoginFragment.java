@@ -42,11 +42,13 @@ public class LoginFragment extends Fragment {
 
         Button btnLogin = view.findViewById(R.id.btnLogin);
         btnLogin.setOnClickListener(v -> login());
+        String[] purposes = {"verify", "reset", "activate"};
         view.findViewById(R.id.accountLinkHelp).setOnClickListener(v ->
                 new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
                         .setTitle(R.string.account_links)
-                        .setItems(new CharSequence[]{getString(R.string.account_link_verify), getString(R.string.account_link_reset)},
-                                (dialog, index) -> requestLink(view, index == 0 ? "verify" : "reset"))
+                        .setItems(new CharSequence[]{getString(R.string.account_link_verify), getString(R.string.account_link_reset),
+                                        getString(R.string.owner_activate)},
+                                (dialog, index) -> requestLink(view, purposes[index]))
                         .show());
     }
 

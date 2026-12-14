@@ -258,7 +258,21 @@ public final class BusinessSync {
                     if ("1".equals(verification.headers().get("X-Offline-Write-Version"))) {
                         repository.refreshConflicts(this);
                     }
+                    try {
+                        new com.ShinKaruma.conciergerie.repository.DirectoryRepository(session, generation, api).refresh(this);
+                    } catch (RateLimitedException limit) {
+                        throw limit;
+                    } catch (IOException error) {
+                        if (!cancelled) Log.d("BusinessSync", "Directory synchronization did not complete");
+                    }
                     repository.refresh(this);
+                    synchronized (session) {
+                        if (session.isSessionActive(generation) && !session.requiresOnlineVerification()) {
+                            var planning = new com.ShinKaruma.conciergerie.repository.ScheduleRepository(session, generation, api)
+                                    .readCachedPlanning();
+                            com.ShinKaruma.conciergerie.notifications.RentalReminders.cancelObsolete(context, planning);
+                        }
+                    }
                 }
             } catch (RateLimitedException limit) {
                 if (!cancelled) rememberLimit(this, limit);

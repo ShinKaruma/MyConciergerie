@@ -342,6 +342,221 @@ public class BusinessSyncRepositoryTest {
         assertEquals("DELETE", delete.action);
     }
 
+    @Test
+    public void correctsAnOfflineOwnerConflictAndSendsItsApartmentWithTheRemoteOwner() throws Exception {
+        var writes = new OfflineWrites(context, sessions, generation, () -> {});
+        var draft = new com.ShinKaruma.conciergerie.pojo.OwnerDraft("Exemple", "Camille", "draft@example.test", "");
+        var local = new java.util.concurrent.atomic.AtomicInteger();
+        assertTrue(queue(done -> writes.saveOwner(draft, id -> {
+            if (id != null) local.set(id);
+            done.accept(id != null);
+        })));
+        assertTrue(local.get() < 0);
+        assertTrue(snapshot("property_owners").contains("draft@example.test"));
+
+        var owner = draft.toOwner(local.get());
+        var apartment = new com.ShinKaruma.conciergerie.adders.AppartementCreateDTO(
+                owner, "Fictif", "Rue de test", "3", "", "", 0);
+        assertTrue(queue(done -> writes.saveApartment(0, apartment, owner, done)));
+        var dao = database.offlineOperationDao();
+        var original = dao.projections(8512).get(0);
+        var child = dao.projections(8512).get(1);
+        assertEquals(Long.valueOf(original.sequence), child.parentOperation);
+
+        List<String> sent = new ArrayList<>();
+        APIInterface api = new Retrofit.Builder().baseUrl("https://sync.test/api/")
+                .addConverterFactory(GsonConverterFactory.create()).build().create(APIInterface.class);
+        var sync = new OutboundSync(sessions, generation, api, 17);
+        sync.drain(new OutboundSync.Transport() {
+            @Override public <T> retrofit2.Response<T> exchange(retrofit2.Call<T> call) {
+                sent.add(call.request().url().encodedPath());
+                assertEquals(original.operationId, call.request().header("Idempotency-Key"));
+                return retrofit2.Response.error(409,
+                        ResponseBody.create("{\"code\":\"owner_email_unavailable\"}", MediaType.get("application/json")));
+            }
+        });
+        assertEquals(List.of("/api/proprietaires"), sent);
+        assertEquals("owner_email_unavailable", dao.find(8512, original.sequence).failure);
+
+        var correction = new com.ShinKaruma.conciergerie.pojo.OwnerDraft("Exemple", "Camille", "corrected@example.test", "");
+        assertTrue(queue(done -> writes.correctOwnerCreation(original.sequence, correction, done)));
+        var replacement = dao.latest(8512, OfflineWrites.OWNER, local.get());
+        assertNotEquals(original.operationId, replacement.operationId);
+        assertEquals(Long.valueOf(replacement.sequence), dao.find(8512, child.sequence).parentOperation);
+        assertTrue(snapshot("property_owners").contains("corrected@example.test"));
+
+        sent.clear();
+        sync.drain(new OutboundSync.Transport() {
+            @Override @SuppressWarnings("unchecked")
+            public <T> retrofit2.Response<T> exchange(retrofit2.Call<T> call) throws IOException {
+                String path = call.request().url().encodedPath();
+                sent.add(path);
+                assertNotNull(call.request().body());
+                var buffer = new okio.Buffer();
+                call.request().body().writeTo(buffer);
+                String payload = buffer.readUtf8();
+                var receipt = new com.google.gson.JsonObject();
+                if (path.endsWith("proprietaires")) {
+                    assertEquals(replacement.operationId, call.request().header("Idempotency-Key"));
+                    assertTrue(payload.contains("corrected@example.test"));
+                    receipt.addProperty("id", 321);
+                } else {
+                    assertTrue(payload.contains("/api/proprietaires/321"));
+                    receipt.addProperty("id", 456);
+                }
+                receipt.addProperty("revision", 1);
+                return (retrofit2.Response<T>) retrofit2.Response.success(receipt,
+                        okhttp3.Headers.of("Idempotency-Replayed", "false"));
+            }
+        });
+        assertEquals(List.of("/api/proprietaires", "/api/appartements"), sent);
+        assertEquals(Integer.valueOf(321), dao.remoteId(8512, OfflineWrites.OWNER, local.get()));
+        assertEquals("CONFIRMED", dao.find(8512, child.sequence).state);
+    }
+
+    @Test
+    public void directoryCacheSurvivesOfflineAndInvalidatesAcrossSessionsAndPermissions() throws Exception {
+        var agency = new com.ShinKaruma.conciergerie.pojo.Conciergerie();
+        agency.setId(17);
+        assertTrue(sessions.setCurrentUser(generation,
+                new User(8512, "staff@example.test", null, "Fictif", "Test", "CONCIERGE", "", agency)));
+        var directoryAccount = new com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Account(8512, "Fictif", "Test", "CONCIERGE", false);
+        var profile = new com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Agency(17, "Test agency", null, null, directoryAccount);
+        var publicContact = new com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Contact(
+                1, "Concierge", "Fictif", "office@example.test", null, "ACTIVE", null, false);
+        var page = new com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Page(List.of(publicContact), List.of(), false);
+        var api = new Retrofit.Builder().baseUrl("https://sync.test/api/")
+                .addConverterFactory(GsonConverterFactory.create()).build().create(APIInterface.class);
+        var directory = new DirectoryRepository(sessions, generation, api);
+        directory.refresh(new OutboundSync.Transport() {
+            @Override @SuppressWarnings("unchecked")
+            public <T> retrofit2.Response<T> exchange(retrofit2.Call<T> call) {
+                Object fixture = call.request().url().encodedPath().endsWith("/contacts") ? page : profile;
+                return (retrofit2.Response<T>) retrofit2.Response.success(fixture);
+            }
+        });
+        assertTrue(snapshot(DirectoryRepository.CACHE_KEY).contains("office@example.test"));
+        try {
+            directory.refresh(new OutboundSync.Transport() {
+                @Override public <T> retrofit2.Response<T> exchange(retrofit2.Call<T> call) throws IOException {
+                    throw new IOException("Offline fixture");
+                }
+            });
+            fail("Offline refresh cannot replace a directory snapshot");
+        } catch (IOException expected) {
+            assertNotNull(observeOnce(directory.observe()));
+        }
+
+        assertTrue(sessions.setCurrentUser(generation,
+                new User(8512, "staff@example.test", null, "Fictif", "Test", "PROPRIETAIRE", "", agency)));
+        assertNull(observeOnce(directory.observe()));
+        var business = new BusinessSyncRepository(sessions, generation, api);
+        business.saveAccountScope(17, true);
+        business.saveAccountScope(17, false);
+        assertNull(database.scheduleSnapshotDao().find(DirectoryRepository.CACHE_KEY));
+
+        var oldScope = sessions.getDirectoryScope(generation);
+        sessions.clear();
+        long other = signIn(8513);
+        assertNull(new DirectoryRepository(sessions, other, api).observe().getValue());
+        assertNull(sessions.getDatabase(other).scheduleSnapshotDao().find(DirectoryRepository.CACHE_KEY));
+        generation = signIn(8512);
+        assertNotEquals(oldScope, sessions.getDirectoryScope(generation));
+    }
+
+    @Test
+    public void openDirectoryDropsWithdrawnContactsAndClearsRevokedSnapshotBeforePaging() throws Exception {
+        var agency = new com.ShinKaruma.conciergerie.pojo.Conciergerie();
+        agency.setId(17);
+        assertTrue(sessions.setCurrentUser(generation,
+                new User(8512, "staff@example.test", null, "Fictif", "Test", "CONCIERGE", "", agency)));
+        var authorized = new com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Account(8512, "Fictif", "Test", "CONCIERGE", true);
+        var revoked = new com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Account(8512, "Fictif", "Test", "CONCIERGE", false);
+        var publishedProfile = new com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Agency(17, "Test agency", null, null, authorized);
+        var revokedProfile = new com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Agency(17, "Test agency", null, null, revoked);
+        var published = new com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Contact(
+                1, "Concierge", "Fictif", "office@example.test", "0102030405", "ACTIVE", null, false);
+        var withdrawn = new com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Contact(
+                1, "Concierge", "Fictif", null, null, "ACTIVE", null, false);
+        var api = new Retrofit.Builder().baseUrl("https://sync.test/api/")
+                .addConverterFactory(GsonConverterFactory.create()).build().create(APIInterface.class);
+        var directory = new DirectoryRepository(sessions, generation, api);
+        var live = directory.observe();
+        var events = new java.util.concurrent.LinkedBlockingQueue<java.util.Optional<com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Snapshot>>();
+        androidx.lifecycle.Observer<com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Snapshot> observer =
+                value -> events.add(java.util.Optional.ofNullable(value));
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        instrumentation.runOnMainSync(() -> live.observeForever(observer));
+        try {
+            assertEquals(java.util.Optional.empty(), events.poll(10, TimeUnit.SECONDS));
+            directory.refresh(directoryFixture(publishedProfile, published));
+            var first = events.poll(10, TimeUnit.SECONDS).orElseThrow();
+            assertEquals("office@example.test", first.concierges().get(0).email());
+
+            directory.refresh(directoryFixture(publishedProfile, withdrawn));
+            var afterWithdrawal = events.poll(10, TimeUnit.SECONDS).orElseThrow();
+            assertNull(afterWithdrawal.concierges().get(0).email());
+            assertNull(afterWithdrawal.concierges().get(0).telephone());
+            assertFalse(snapshot(DirectoryRepository.CACHE_KEY).contains("office@example.test"));
+
+            try {
+                directory.refresh(new OutboundSync.Transport() {
+                    @Override @SuppressWarnings("unchecked")
+                    public <T> retrofit2.Response<T> exchange(retrofit2.Call<T> call) throws IOException {
+                        if (call.request().url().encodedPath().endsWith("/contacts")) {
+                            assertNull(database.scheduleSnapshotDao().find(DirectoryRepository.CACHE_KEY));
+                            throw new IOException("Fixture page interrupted after metadata revocation");
+                        }
+                        return (retrofit2.Response<T>) retrofit2.Response.success(revokedProfile);
+                    }
+                });
+                fail("The interrupted page must throw");
+            } catch (IOException expected) {
+                assertEquals(java.util.Optional.empty(), events.poll(10, TimeUnit.SECONDS));
+            }
+
+            directory.refresh(directoryFixture(revokedProfile, withdrawn));
+            assertFalse(events.poll(10, TimeUnit.SECONDS).orElseThrow().agency().compte().peutInviter());
+            var roleChanged = new User(8512, "staff@example.test", null, "Fictif", "Test", "PROPRIETAIRE", "", agency);
+            assertTrue(sessions.setCurrentUser(generation, roleChanged));
+            var business = new BusinessSyncRepository(sessions, generation, api);
+            business.saveAccountScope(17, true);
+            business.saveAccountScope(17, false);
+            assertEquals(java.util.Optional.empty(), events.poll(10, TimeUnit.SECONDS));
+        } finally {
+            instrumentation.runOnMainSync(() -> live.removeObserver(observer));
+        }
+    }
+
+    private static OutboundSync.Transport directoryFixture(com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Agency agency,
+            com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Contact contact) {
+        return new OutboundSync.Transport() {
+            @Override @SuppressWarnings("unchecked")
+            public <T> retrofit2.Response<T> exchange(retrofit2.Call<T> call) {
+                Object fixture = call.request().url().encodedPath().endsWith("/contacts")
+                        ? new com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Page(List.of(contact), List.of(), false) : agency;
+                return (retrofit2.Response<T>) retrofit2.Response.success(fixture);
+            }
+        };
+    }
+
+    private static <T> T observeOnce(androidx.lifecycle.LiveData<T> data) throws InterruptedException {
+        var result = new java.util.concurrent.atomic.AtomicReference<T>();
+        var loaded = new java.util.concurrent.CountDownLatch(1);
+        androidx.lifecycle.Observer<T> observer = value -> {
+            result.set(value);
+            loaded.countDown();
+        };
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        instrumentation.runOnMainSync(() -> data.observeForever(observer));
+        try {
+            assertTrue(loaded.await(10, TimeUnit.SECONDS));
+            return result.get();
+        } finally {
+            instrumentation.runOnMainSync(() -> data.removeObserver(observer));
+        }
+    }
+
     private static boolean queue(java.util.function.Consumer<java.util.function.Consumer<Boolean>> action)
             throws InterruptedException {
         var complete = new java.util.concurrent.CountDownLatch(1);

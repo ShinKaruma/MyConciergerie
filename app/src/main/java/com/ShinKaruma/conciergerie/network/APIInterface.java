@@ -14,6 +14,7 @@ import com.ShinKaruma.conciergerie.adders.LocationCreateRequest;
 import com.ShinKaruma.conciergerie.pojo.Concierge;
 import com.ShinKaruma.conciergerie.pojo.PlanningDay;
 import com.ShinKaruma.conciergerie.pojo.Proprietaire;
+import com.ShinKaruma.conciergerie.pojo.ProfessionalContact;
 import com.ShinKaruma.conciergerie.pojo.User;
 import com.google.gson.JsonObject;
 
@@ -59,6 +60,21 @@ public interface APIInterface {
 
     @GET("me")
     Call<User> getMe();
+
+    @GET("conciergerie/me")
+    Call<com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Agency> getCurrentAgency();
+
+    @GET("conciergerie/me/contacts")
+    Call<com.ShinKaruma.conciergerie.pojo.AgencyDirectory.Page> getAgencyContacts(@Query("page") int page);
+
+    @POST("proprietaires/{id}/invitation")
+    Call<Void> inviteOwner(@Path("id") int id);
+
+    @GET("me/professional-contact")
+    Call<ProfessionalContact> getProfessionalContact();
+
+    @PATCH("me/professional-contact")
+    Call<ProfessionalContact> updateProfessionalContact(@Body JsonObject fields);
 
     @PATCH("me/profile")
     Call<User> updateProfile(@Body JsonObject fields);

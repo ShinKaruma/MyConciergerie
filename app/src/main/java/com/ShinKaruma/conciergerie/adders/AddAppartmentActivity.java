@@ -1,6 +1,8 @@
 package com.ShinKaruma.conciergerie.adders;
 
 import android.os.Bundle;
+import android.view.View;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -43,6 +45,8 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
     private Call<?> load;
     private boolean cachedDetails;
     private boolean cachedOwners;
+    private List<Proprietaire> lastOwners = List.of();
+    private int ownerAfterSync;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -67,9 +71,23 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
         submit = findViewById(R.id.btnAppartmentAdd);
         submit.setEnabled(false);
         submit.setOnClickListener(view -> submit());
+        owners.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                Proprietaire selected = (Proprietaire) parent.getItemAtPosition(position);
+                submit.setEnabled(selected != null && selected.getProprietaireId() != 0);
+                if (submit.isEnabled()) ownerAfterSync = 0;
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+                submit.setEnabled(false);
+            }
+        });
 
         apartmentId = getIntent().getIntExtra(EXTRA_APPARTEMENT_ID, 0);
         int selectedOwner = savedInstanceState == null ? 0 : savedInstanceState.getInt(STATE_OWNER);
+        setupOwnerCreation(selectedOwner);
         if (apartmentId == 0) {
             loadOwners(null, selectedOwner);
             return;
@@ -96,10 +114,12 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
     private void loadOwners(Proprietaire originalOwner, int selectedOwner) {
         if (session.isSessionActive(generation)) {
             new BusinessSyncRepository(session, generation, api).observeOwners().observe(this, owners -> {
-                if (cachedOwners || owners == null || !session.isSessionActive(generation)) return;
-                cachedOwners = true;
+                if (owners == null || !session.isSessionActive(generation)) return;
+                lastOwners = owners;
                 Proprietaire selected = (Proprietaire) this.owners.getSelectedItem();
-                showOwners(owners, originalOwner, selected == null ? selectedOwner : selected.getProprietaireId());
+                int preferred = (!cachedOwners || selected == null) ? selectedOwner : selected.getProprietaireId();
+                cachedOwners = true;
+                showOwners(owners, originalOwner, preferred);
             });
         }
         Call<List<Proprietaire>> request = api.getProprietaires();
@@ -110,13 +130,63 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
                 showError();
                 return;
             }
-            showOwners(response.body(), originalOwner, selectedOwner);
+            lastOwners = response.body();
+            showOwners(lastOwners, originalOwner, selectedOwner);
         }));
+    }
+
+    private void setupOwnerCreation(int selectedOwner) {
+        if (!session.isSessionActive(generation)) return;
+        View addOwner = findViewById(R.id.addOwnerFromApartment);
+        User current = session.getCurrentUser();
+        addOwner.setVisibility(current != null && "CONCIERGE".equals(current.getType()) ? View.VISIBLE : View.GONE);
+        var repository = new BusinessSyncRepository(session, generation, api);
+        repository.observeConcierge().observe(this, role -> {
+            User account = session.getCurrentUser();
+            boolean staff = account == null ? Boolean.TRUE.equals(role) : "CONCIERGE".equals(account.getType());
+            addOwner.setVisibility(staff ? View.VISIBLE : View.GONE);
+            owners.setEnabled(staff);
+        });
+        watchOwnerId(selectedOwner);
+        addOwner.setOnClickListener(v -> {
+            if (session.getDirectoryScope(generation) == null) return;
+            com.ShinKaruma.conciergerie.account.OwnerForm.show(this, null, draft ->
+                    new com.ShinKaruma.conciergerie.repository.OfflineWrites(this, session, generation)
+                            .saveOwner(draft, id -> {
+                                if (isFinishing() || isDestroyed() || !session.isSessionActive(generation)) return;
+                                if (id == null) {
+                                    Toast.makeText(this, R.string.sync_could_not_save, Toast.LENGTH_SHORT).show();
+                                } else {
+                                    ownerAfterSync = 0;
+                                    showOwners(lastOwners, draft.toOwner(id), id);
+                                    watchOwnerId(id);
+                                }
+                            }));
+        });
+    }
+
+    private void watchOwnerId(int localId) {
+        if (localId >= 0) return;
+        var source = session.getDatabase(generation).offlineOperationDao().observeReconciled(
+                session.getCurrentUserId(), com.ShinKaruma.conciergerie.repository.OfflineWrites.OWNER, localId);
+        source.observe(this, id -> {
+            if (id == null || !session.isSessionActive(generation)) return;
+            source.removeObservers(this);
+            Proprietaire selected = (Proprietaire) owners.getSelectedItem();
+            if (selected == null || selected.getProprietaireId() == 0
+                    || selected.getProprietaireId() == localId || ownerAfterSync == localId) {
+                ownerAfterSync = id;
+                showOwners(lastOwners, null, id);
+            }
+        });
     }
 
     private void showOwners(List<Proprietaire> data, Proprietaire originalOwner, int selectedOwner) {
         List<Proprietaire> choices = new ArrayList<>(data);
-        int preferred = selectedOwner;
+        int preferred = ownerAfterSync != 0 ? ownerAfterSync : selectedOwner;
+        Proprietaire prior = (Proprietaire) owners.getSelectedItem();
+        if (preferred < 0 && prior != null && prior.getProprietaireId() == preferred
+                && findOwner(choices, preferred) < 0) choices.add(prior);
         if (originalOwner != null) {
             if (preferred == 0) {
                 preferred = originalOwner.getProprietaireId();
@@ -125,17 +195,25 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
                 choices.add(originalOwner);
             }
         }
+        int position = findOwner(choices, preferred);
+        if (preferred != 0 && position < 0 && !choices.isEmpty()) {
+            choices.add(0, new Proprietaire(0, new User(null, null, null, getString(R.string.owner_select),
+                    "", null, null, null), null));
+            ownerAfterSync = preferred;
+        }
         ArrayAdapter<Proprietaire> adapter = new ArrayAdapter<>(
                 this, android.R.layout.simple_spinner_item, choices);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         owners.setAdapter(adapter);
-        int position = findOwner(choices, preferred);
         if (position >= 0) {
             owners.setSelection(position);
+            ownerAfterSync = 0;
+        } else if (preferred != 0) {
+            ownerAfterSync = preferred;
         }
         User current = session.getCurrentUser();
-        owners.setEnabled(current == null || !"PROPRIETAIRE".equals(current.getType()));
-        submit.setEnabled(!choices.isEmpty());
+        if (current != null) owners.setEnabled("CONCIERGE".equals(current.getType()));
+        submit.setEnabled(!choices.isEmpty() && (preferred == 0 || position >= 0));
     }
 
     private static int findOwner(List<Proprietaire> choices, int id) {
@@ -153,7 +231,7 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
         EditText number = field(R.id.txtAppartmentNumber);
         boolean valid = required(name) & required(address) & required(number);
         Proprietaire owner = (Proprietaire) owners.getSelectedItem();
-        if (!valid || owner == null) {
+        if (!valid || owner == null || owner.getProprietaireId() == 0) {
             return;
         }
 
@@ -220,8 +298,10 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
     @Override
     protected void onSaveInstanceState(Bundle state) {
         Proprietaire owner = (Proprietaire) owners.getSelectedItem();
-        if (owner != null) {
+        if (owner != null && owner.getProprietaireId() != 0) {
             state.putInt(STATE_OWNER, owner.getProprietaireId());
+        } else if (ownerAfterSync != 0) {
+            state.putInt(STATE_OWNER, ownerAfterSync);
         }
         super.onSaveInstanceState(state);
     }

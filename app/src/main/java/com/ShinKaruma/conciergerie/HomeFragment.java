@@ -67,6 +67,12 @@ public class HomeFragment extends Fragment {
         super.onViewCreated(view, savedInstanceState);
 
         toolbar = view.findViewById(R.id.homeToolbar);
+        view.findViewById(R.id.homeAgencyLink).setOnClickListener(v -> {
+            SessionManager session = SessionManager.getInstance(requireContext());
+            if (session.getDirectoryScope(session.getSessionGeneration()) != null) {
+                com.ShinKaruma.conciergerie.account.AgencyDirectoryFragment.open(this);
+            }
+        });
         toolbar.inflateMenu(R.menu.toolbar_menu);
         toolbar.getMenu().findItem(R.id.action_account).setOnMenuItemClickListener(item -> {
             AccountFragment.open(this);
@@ -121,8 +127,24 @@ public class HomeFragment extends Fragment {
             pendingOperations = List.of();
             serverConflicts = java.util.Set.of();
             showSyncStatus(status);
-            if (generation == null || !session.isSessionActive(generation)) return;
-            var repository = new BusinessSyncRepository(session, generation, APIClient.createApi(requireContext()));
+            TextView agencyLink = view.findViewById(R.id.homeAgencyLink);
+            if (generation == null || !session.isSessionActive(generation)) {
+                agencyLink.setText(R.string.directory_title);
+                agencyLink.setContentDescription(getString(R.string.directory_title));
+                return;
+            }
+            User current = session.getCurrentUser();
+            if (current != null && current.getConciergerie() != null && current.getType() != null) {
+                updateAgencyTitle(current.getConciergerie().getNom(), current.getType());
+            }
+            APIInterface api = APIClient.createApi(requireContext());
+            new com.ShinKaruma.conciergerie.repository.DirectoryRepository(session, generation, api)
+                    .observe().observe(getViewLifecycleOwner(), snapshot -> {
+                        if (snapshot != null && session.getCurrentUser() == null) {
+                            updateAgencyTitle(snapshot.agency().nom(), snapshot.agency().compte().type());
+                        }
+                    });
+            var repository = new BusinessSyncRepository(session, generation, api);
             lastSyncSource = repository.observeLastSync();
             outboxSource = new OfflineWrites(requireContext(), session, generation).observeUnfinished();
             outboxSource.observe(getViewLifecycleOwner(), operations -> {
@@ -190,8 +212,7 @@ public class HomeFragment extends Fragment {
                 if (!session.setCurrentUser(generation, user)) return;
                 RentalReminders.ensureScheduled(requireContext());
                 if (user.getConciergerie() != null && user.getType() != null) {
-                    toolbar.setTitle(user.getConciergerie().getNom()
-                            + " | " + user.getType().toLowerCase(java.util.Locale.ROOT));
+                    updateAgencyTitle(user.getConciergerie().getNom(), user.getType());
                 }
             }
 
@@ -204,6 +225,14 @@ public class HomeFragment extends Fragment {
                 }
             }
         });
+    }
+
+    private void updateAgencyTitle(String agency, String type) {
+        TextView title = requireView().findViewById(R.id.homeAgencyLink);
+        String role = getString("CONCIERGE".equals(type) ? R.string.directory_concierge_role : R.string.lbl_owner);
+        String header = getString(R.string.directory_header, agency, role);
+        title.setText(header);
+        title.setContentDescription(getString(R.string.directory_accessible_header, header));
     }
 
     private void setupHomeActions(View root) {

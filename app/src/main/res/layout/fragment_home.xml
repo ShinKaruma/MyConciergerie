@@ -17,7 +17,26 @@
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/homeToolbar"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
+            android:layout_height="wrap_content">
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/homeAgencyLink"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="start|center_vertical"
+                android:background="?attr/selectableItemBackground"
+                android:contentDescription="@string/directory_title"
+                android:drawablePadding="6dp"
+                android:ellipsize="end"
+                android:gravity="center_vertical"
+                android:minHeight="48dp"
+                android:paddingHorizontal="8dp"
+                android:singleLine="true"
+                android:text="@string/directory_title"
+                android:textAppearance="@style/TextAppearance.Widget.AppCompat.Toolbar.Title"
+                app:drawableEndCompat="@drawable/ic_schedule_chevron"
+                app:drawableTint="?attr/colorOnSurface" />
+        </com.google.android.material.appbar.MaterialToolbar>
 
         <TextView
             android:id="@+id/homeSyncStatus"

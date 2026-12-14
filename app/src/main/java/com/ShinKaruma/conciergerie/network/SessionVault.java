@@ -32,7 +32,11 @@ final class SessionVault {
     private final SharedPreferences encrypted;
     private final SharedPreferences legacy;
 
-    record State(TokenPair tokens, Integer userId, OfflineAccess.Anchor anchor, int warningHour) {}
+    record State(TokenPair tokens, Integer userId, OfflineAccess.Anchor anchor, int warningHour, String directoryScope) {
+        State(TokenPair tokens, Integer userId, OfflineAccess.Anchor anchor, int warningHour) {
+            this(tokens, userId, anchor, warningHour, null);
+        }
+    }
 
     SessionVault(Context context) {
         encrypted = context.getSharedPreferences(SEALED, Context.MODE_PRIVATE);
@@ -71,7 +75,8 @@ final class SessionVault {
                     .put(ACCESS, state.tokens().getAccessToken())
                     .put(REFRESH, state.tokens().getRefreshToken())
                     .put(USER_ID, state.userId())
-                    .put("offline_warning_hour", state.warningHour());
+                    .put("offline_warning_hour", state.warningHour())
+                    .put("directory_scope", state.directoryScope());
             if (state.anchor() != null) {
                 data.put("verified_at", state.anchor().wallTime())
                         .put("verified_elapsed", state.anchor().elapsedTime())
@@ -118,7 +123,8 @@ final class SessionVault {
                 ? new OfflineAccess.Anchor(verified, data.optLong("verified_elapsed", 0), data.optInt("verified_boot", -1))
                 : null;
         return new State(new TokenPair(data.getString(ACCESS), data.getString(REFRESH)),
-                id > 0 ? id : null, anchor, data.optInt("offline_warning_hour", 0));
+                id > 0 ? id : null, anchor, data.optInt("offline_warning_hour", 0),
+                data.optString("directory_scope", null));
     }
 
     private SecretKey key(boolean create) throws GeneralSecurityException {

@@ -141,11 +141,19 @@ public final class OutboundSync {
         int id = previous != null ? previous.remoteId : operation.localId;
         int revision = previous != null ? previous.remoteRevision : operation.baseRevision;
         String path = operation.entity;
+        String apartmentPayload = operation.payload;
+        if (parent != null && OfflineWrites.APARTMENT.equals(operation.entity)) {
+            JsonObject rewritten = JsonParser.parseString(apartmentPayload).getAsJsonObject();
+            rewritten.addProperty("proprietaire", "/api/proprietaires/" + parent.remoteId);
+            apartmentPayload = rewritten.toString();
+        }
+
         return switch (operation.action) {
             case "POST" -> {
-                String payload = operation.payload;
+                String payload = apartmentPayload;
                 boolean assignment = OfflineWrites.ASSIGNMENT.equals(operation.entity);
-                if (parent != null || (assignment && previous != null)) {
+                if ((parent != null && !OfflineWrites.APARTMENT.equals(operation.entity))
+                        || (assignment && previous != null)) {
                     JsonObject rewritten = JsonParser.parseString(payload).getAsJsonObject();
                     if (parent != null) {
                         rewritten.addProperty(OfflineWrites.RENTAL.equals(operation.entity) ? "appartementId" : "locationId",
@@ -157,7 +165,7 @@ public final class OutboundSync {
                 yield api.postOffline(path, operation.operationId, null, RequestBody.create(payload, JSON));
             }
             case "PATCH" -> api.patchOffline(path + "/" + id, operation.operationId, revision, operation.resolutionId,
-                    RequestBody.create(operation.payload, MERGE_PATCH));
+                    RequestBody.create(apartmentPayload, MERGE_PATCH));
             case "DELETE" -> api.deleteOffline(path + "/" + id, operation.operationId, revision);
             case "realiser", "annuler" -> api.postOffline(path + "/" + id + "/" + operation.action,
                     operation.operationId, revision, RequestBody.create(operation.payload, JSON));
@@ -193,7 +201,8 @@ public final class OutboundSync {
                 try {
                     var error = JsonParser.parseString(result.errorBody().string()).getAsJsonObject();
                     String code = error.has("code") ? error.get("code").getAsString() : "";
-                    if (List.of("stale_revision", "rental_overlap", "idempotency_key_reused").contains(code)) {
+                    if (List.of("stale_revision", "rental_overlap", "idempotency_key_reused",
+                            "owner_email_unavailable").contains(code)) {
                         operation.failure = code;
                         if (error.has("conflictId")) operation.conflictId = error.get("conflictId").getAsInt();
                         if ("idempotency_key_reused".equals(code)) operation.state = REJECTED;

@@ -33,6 +33,7 @@ public final class RentalReminderJobService extends JobService {
 
     @Override
     public boolean onStartJob(JobParameters parameters) {
+        RentalReminders.prepareSchedule(this);
         SessionManager session = SessionManager.getInstance(this);
         long generation = session.getSessionGeneration();
         Integer userId = session.getCurrentUserId();
@@ -102,6 +103,7 @@ public final class RentalReminderJobService extends JobService {
                     LocalDate today = deliveryTime.toLocalDate();
                     if (revision != check.session.getWriteRevision()) planning = repository.readCachedPlanning();
                     if (planning != null) {
+                        RentalReminders.cancelObsolete(this, planning);
                         RentalReminders.post(this, check.userId, today, RentalReminderPlan.dueOn(today, planning));
                     }
                 }

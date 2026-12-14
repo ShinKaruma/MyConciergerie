@@ -21,6 +21,7 @@ import java.util.function.Consumer;
 
 public final class OfflineWrites {
     static final String CATALOG = "services";
+    public static final String OWNER = "proprietaires";
     static final String APARTMENT = "appartements";
     static final String RENTAL = "locations";
     static final String ASSIGNMENT = "location_services";
@@ -93,6 +94,7 @@ public final class OfflineWrites {
                     }
                     operation.state = OfflineOperation.ABANDONED;
                     operations.update(operation);
+                    if (OWNER.equals(operation.entity)) applyOwner(db, operation);
                     abandoned.add(operation.sequence);
                 }
             }
@@ -171,6 +173,61 @@ public final class OfflineWrites {
         snapshots.save(new ScheduleSnapshot("service_catalog", list.toString()));
     }
 
+    public void saveOwner(com.ShinKaruma.conciergerie.pojo.OwnerDraft draft, Consumer<Integer> completed) {
+        var localId = new java.util.concurrent.atomic.AtomicInteger();
+        store(() -> {
+            requireConcierge();
+            OfflineOperation operation = operation(OWNER, 0, CREATE, draft);
+            operation.sequence = operations.insert(operation);
+            operation.localId = Math.negateExact(Math.toIntExact(operation.sequence));
+            localId.set(operation.localId);
+            operations.update(operation);
+            applyOwner(db, operation);
+        }, saved -> completed.accept(saved ? localId.get() : null));
+    }
+
+    public void correctOwnerCreation(long sequence, com.ShinKaruma.conciergerie.pojo.OwnerDraft draft,
+                                     Consumer<Boolean> completed) {
+        store(() -> {
+            requireConcierge();
+            OfflineOperation old = operations.find(user, sequence);
+            if (old == null || !OWNER.equals(old.entity) || !canAbandon(old) || old.remoteId > 0) {
+                throw new IllegalStateException("Owner creation cannot be corrected");
+            }
+            OfflineOperation replacement = operation(OWNER, old.localId, CREATE, draft);
+            if (replacement.agencyId != old.agencyId) throw new IllegalStateException("Agency changed");
+            replacement.sequence = operations.insert(replacement);
+            operations.replaceParent(user, old.sequence, replacement.sequence);
+            old.state = OfflineOperation.ABANDONED;
+            old.projected = false;
+            old.payload = "{}";
+            operations.update(old);
+            applyOwner(db, replacement);
+        }, completed);
+    }
+
+    private void requireConcierge() {
+        var current = session.getCurrentUser();
+        ScheduleSnapshot saved = db.scheduleSnapshotDao().find("account_concierge");
+        boolean concierge = current == null ? saved != null && Boolean.parseBoolean(saved.payload)
+                : "CONCIERGE".equals(current.getType());
+        if (!concierge) throw new IllegalStateException("A concierge is required to create an owner");
+    }
+
+    static void applyOwner(AppDatabase db, OfflineOperation operation) {
+        var dao = db.scheduleSnapshotDao();
+        var saved = dao.find(BusinessSyncRepository.OWNERS);
+        var owners = saved == null ? new com.google.gson.JsonArray()
+                : com.google.gson.JsonParser.parseString(saved.payload).getAsJsonArray();
+        owners.asList().removeIf(item -> item.getAsJsonObject().get("id").getAsInt() == operation.localId);
+        if (!OfflineOperation.ABANDONED.equals(operation.state)) {
+            Gson gson = new Gson();
+            var owner = gson.fromJson(operation.payload, com.ShinKaruma.conciergerie.pojo.OwnerDraft.class);
+            owners.add(gson.toJsonTree(owner.toOwner(operation.localId)));
+        }
+        dao.save(new ScheduleSnapshot(BusinessSyncRepository.OWNERS, owners.toString()));
+    }
+
     public void saveApartment(int id, Object request, com.ShinKaruma.conciergerie.pojo.Proprietaire owner,
                               Consumer<Boolean> completed) {
         store(() -> {
@@ -178,6 +235,17 @@ public final class OfflineWrites {
             if (id < 0 && db.appartementDao().findByServerId(user, id) != null) target = id;
             OfflineOperation operation = operation(APARTMENT, target, id == 0 ? CREATE : EDIT, request);
             if (id != 0) setApartmentVersion(operation);
+            if (owner.getProprietaireId() < 0) {
+                OfflineOperation parent = operations.latest(user, OWNER, owner.getProprietaireId());
+                Integer remoteOwner = operations.remoteId(user, OWNER, owner.getProprietaireId());
+                if (parent == null && remoteOwner == null) throw new IllegalStateException("Unknown local owner");
+                if (parent != null) operation.parentOperation = parent.sequence;
+                if (parent == null) {
+                    JsonObject payload = com.google.gson.JsonParser.parseString(operation.payload).getAsJsonObject();
+                    payload.addProperty("proprietaire", "/api/proprietaires/" + remoteOwner);
+                    operation.payload = payload.toString();
+                }
+            }
             JsonObject proposal = gson.toJsonTree(request).getAsJsonObject();
             proposal.add("proprietaire", gson.toJsonTree(owner));
             operation.sequence = operations.insert(operation);

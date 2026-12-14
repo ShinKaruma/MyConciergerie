@@ -102,6 +102,7 @@ public final class OfflineActivityDialog extends DialogFragment {
 
     private String label(String entity) {
         return getString(switch (entity) {
+            case "proprietaires" -> R.string.lbl_owner;
             case "appartements" -> R.string.sync_apartment;
             case "location_services" -> R.string.sync_service;
             case "services" -> R.string.sync_catalog;
@@ -123,6 +124,7 @@ public final class OfflineActivityDialog extends DialogFragment {
         String message = getString(state(op));
         if (op.failure != null) {
             String reason = switch (op.failure) {
+                case "owner_email_unavailable" -> getString(R.string.owner_email_conflict);
                 case "rental_overlap" -> getString(R.string.sync_overlap_outcome);
                 case "target_unavailable" -> getString(R.string.sync_target_unavailable);
                 case "server_kept" -> getString(R.string.sync_server_kept_outcome);

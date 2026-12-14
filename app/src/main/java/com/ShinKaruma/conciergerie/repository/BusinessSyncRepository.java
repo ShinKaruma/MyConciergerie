@@ -40,7 +40,7 @@ import retrofit2.Response;
 
 public final class BusinessSyncRepository {
     private static final String CATALOG = "service_catalog";
-    private static final String OWNERS = "property_owners";
+    static final String OWNERS = "property_owners";
     private static final String LAST_SYNC = "last_business_sync";
     private static final String LOCATION_PREFIX = "location/";
     private static final Type CATALOG_TYPE = new TypeToken<List<CatalogService>>() {}.getType();
@@ -143,6 +143,14 @@ public final class BusinessSyncRepository {
         Map<Integer, List<OfflineOperation>> catalogGroups = new LinkedHashMap<>();
         Map<Integer, List<OfflineOperation>> groups = new LinkedHashMap<>();
         for (OfflineOperation operation : operations) {
+            if (OfflineWrites.OWNER.equals(operation.entity)) {
+                if (OfflineOperation.CONFIRMED.equals(operation.state)
+                        || OfflineOperation.ABANDONED.equals(operation.state)) {
+                    clearProjections(outbox, List.of(operation));
+                } else {
+                    OfflineWrites.applyOwner(database, operation);
+                }
+            }
             if (OfflineWrites.CATALOG.equals(operation.entity)) {
                 catalogGroups.computeIfAbsent(operation.localId, key -> new ArrayList<>()).add(operation);
             }
@@ -301,6 +309,10 @@ public final class BusinessSyncRepository {
                 observe("apartment/" + (resolved == null ? id : resolved), Appartement.class));
     }
 
+    public LiveData<Integer> observeAgencyScope() {
+        return observe("offline_agency", Integer.class);
+    }
+
     public LiveData<Boolean> observeConcierge() {
         return observe("account_concierge", Boolean.class);
     }
@@ -317,6 +329,11 @@ public final class BusinessSyncRepository {
                     database.offlineOperationDao().clearOtherProjections(user, agency);
                     database.appartementDao().replaceForUser(user, List.of());
                     snapshots.deleteMatching("%");
+                }
+                ScheduleSnapshot previousRole = snapshots.find("account_concierge");
+                if (previousRole != null && Boolean.parseBoolean(previousRole.payload) != concierge) {
+                    snapshots.deleteMatching(DirectoryRepository.CACHE_KEY);
+                    snapshots.deleteMatching(OWNERS);
                 }
                 save("account_concierge", concierge);
                 save("offline_agency", agency);

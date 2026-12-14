@@ -24,7 +24,9 @@ import com.ShinKaruma.conciergerie.databinding.FragmentAccountBinding;
 import com.ShinKaruma.conciergerie.network.APIClient;
 import com.ShinKaruma.conciergerie.network.APIInterface;
 import com.ShinKaruma.conciergerie.network.SessionManager;
+import com.ShinKaruma.conciergerie.pojo.ProfessionalContact;
 import com.ShinKaruma.conciergerie.pojo.User;
+import com.ShinKaruma.conciergerie.sync.BusinessSync;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
@@ -53,6 +55,7 @@ public final class AccountFragment extends Fragment {
     private User user;
     private String color;
     private boolean busy;
+    private boolean professionalContactLoaded;
     private AlertDialog emailPrompt;
 
     public static void open(Fragment source) {
@@ -76,6 +79,18 @@ public final class AccountFragment extends Fragment {
         api = APIClient.createApi(requireContext());
         binding.accountToolbar.setNavigationOnClickListener(v -> getParentFragmentManager().popBackStack());
         binding.accountSave.setOnClickListener(v -> saveProfile());
+        professionalContactLoaded = false;
+        binding.saveProfessionalContact.setOnClickListener(v -> editProfessionalContact());
+        binding.copyAccountEmail.setOnClickListener(v -> {
+            if (canEditProfessionalContact() && user.getEmail() != null) {
+                binding.professionalEmail.setText(user.getEmail());
+            }
+        });
+        binding.copyAccountPhone.setOnClickListener(v -> {
+            if (canEditProfessionalContact() && user.getTelephone() != null) {
+                binding.professionalPhone.setText(user.getTelephone());
+            }
+        });
         binding.accountChangePassword.setOnClickListener(v -> changePassword());
         binding.accountColor.setOnClickListener(v -> chooseColor());
         binding.accountLogout.setOnClickListener(v -> signOut(requireContext(), R.string.logout_success));
@@ -96,11 +111,13 @@ public final class AccountFragment extends Fragment {
                 renderColor();
             }
             setBusy(false);
+            loadProfessionalContactIfOnline();
         } else {
             run(api.getMe(), profile -> {
                 if (profile != null && session.setCurrentUser(generation, profile) && binding != null) {
                     populate(profile);
                     setBusy(false);
+                    loadProfessionalContactIfOnline();
                 }
             });
         }
@@ -114,9 +131,71 @@ public final class AccountFragment extends Fragment {
         binding.accountPhone.setText(profile.getTelephone());
         color = profile.getProprietaire() == null ? null : profile.getProprietaire().getCouleur();
         binding.accountColor.setVisibility(isOwner() ? View.VISIBLE : View.GONE);
+        binding.professionalContactSection.setVisibility(isConcierge() ? View.VISIBLE : View.GONE);
         if (isOwner()) {
             renderColor();
         }
+    }
+
+    private boolean isConcierge() {
+        return user != null && "CONCIERGE".equals(user.getType());
+    }
+
+    private boolean canEditProfessionalContact() {
+        var current = session.getCurrentUser();
+        return isConcierge() && current != null && "CONCIERGE".equals(current.getType())
+                && session.getDirectoryScope(generation) != null;
+    }
+
+    private void loadProfessionalContactIfOnline() {
+        if (canEditProfessionalContact() && BusinessSync.isOnline(requireContext())) {
+            runProfessionalContact(api.getProfessionalContact(), false);
+        }
+    }
+
+    private void editProfessionalContact() {
+        if (busy || !canEditProfessionalContact()) return;
+        if (!BusinessSync.isOnline(requireContext())) {
+            professionalStatus(R.string.account_connection_error);
+            return;
+        }
+        if (!professionalContactLoaded) {
+            runProfessionalContact(api.getProfessionalContact(), false);
+            return;
+        }
+        String email = text(binding.professionalEmail).trim();
+        if (!email.isEmpty() && !Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            binding.professionalEmail.setError(getString(R.string.account_invalid_email));
+            return;
+        }
+        JsonObject fields = new JsonObject();
+        fields.addProperty("professionalEmail", email);
+        fields.addProperty("professionalPhone", text(binding.professionalPhone));
+        runProfessionalContact(api.updateProfessionalContact(fields), true);
+    }
+
+    private void runProfessionalContact(Call<ProfessionalContact> call, boolean saving) {
+        Context app = requireContext().getApplicationContext();
+        long requestGeneration = generation;
+        FragmentAccountBinding view = binding;
+        binding.professionalContactStatus.setVisibility(View.GONE);
+        run(call, contact -> {
+            if (contact == null || !session.isSessionActive(requestGeneration)) return;
+            if (saving) BusinessSync.requestAfterWrite(app);
+            if (binding != view || !canEditProfessionalContact()) return;
+            professionalContactLoaded = true;
+            binding.professionalEmail.setText(contact.professionalEmail());
+            binding.professionalPhone.setText(contact.professionalPhone());
+            setBusy(false);
+            if (saving) professionalStatus(R.string.pro_contact_saved);
+        }, error -> {
+            if (binding == view) professionalStatus(error);
+        });
+    }
+
+    private void professionalStatus(int message) {
+        binding.professionalContactStatus.setText(message);
+        binding.professionalContactStatus.setVisibility(View.VISIBLE);
     }
 
     private boolean isOwner() {
@@ -249,12 +328,19 @@ public final class AccountFragment extends Fragment {
     }
 
     private <T> void run(Call<T> call, Consumer<T> success) {
+        run(call, success, this::status);
+    }
+
+    private <T> void run(Call<T> call, Consumer<T> success, java.util.function.IntConsumer failure) {
+        long requestGeneration = generation;
+        FragmentAccountBinding view = binding;
         setBusy(true);
         binding.accountStatus.setVisibility(View.GONE);
         call.enqueue(new Callback<>() {
             @Override
             public void onResponse(@NonNull Call<T> request, @NonNull Response<T> response) {
-                if (!session.isGenerationCurrent(generation)) {
+                if (!session.isGenerationCurrent(requestGeneration) || (binding != null && binding != view)) {
+                    if (response.errorBody() != null) response.errorBody().close();
                     return;
                 }
                 if (binding != null) {
@@ -263,15 +349,17 @@ public final class AccountFragment extends Fragment {
                 if (response.isSuccessful()) {
                     success.accept(response.body());
                 } else if (binding != null) {
-                    status(errorMessage(response));
+                    failure.accept(errorMessage(response));
+                } else if (response.errorBody() != null) {
+                    response.errorBody().close();
                 }
             }
 
             @Override
             public void onFailure(@NonNull Call<T> request, @NonNull Throwable error) {
-                if (binding != null && session.isGenerationCurrent(generation)) {
+                if (binding == view && session.isGenerationCurrent(requestGeneration)) {
                     setBusy(false);
-                    status(R.string.account_connection_error);
+                    failure.accept(R.string.account_connection_error);
                 }
             }
         });
@@ -285,7 +373,8 @@ public final class AccountFragment extends Fragment {
                 return switch (error) {
                     case "email_in_use" -> R.string.account_email_in_use;
                     case "incorrect_password" -> R.string.account_incorrect_password;
-                    case "invalid_email" -> R.string.account_invalid_email;
+                    case "invalid_email", "invalid_professional_email" -> R.string.account_invalid_email;
+                    case "invalid_professional_phone" -> R.string.pro_contact_invalid_phone;
                     case "invalid_profile" -> R.string.account_invalid_profile;
                     case "invalid_new_password" -> R.string.account_invalid_password;
                     default -> R.string.account_request_error;
@@ -312,6 +401,13 @@ public final class AccountFragment extends Fragment {
         binding.accountRepeatPassword.setEnabled(editable);
         binding.accountChangePassword.setEnabled(editable);
         binding.accountLogout.setEnabled(!loading);
+        boolean professionalEditable = editable && professionalContactLoaded && canEditProfessionalContact();
+        binding.professionalEmail.setEnabled(professionalEditable);
+        binding.professionalPhone.setEnabled(professionalEditable);
+        binding.copyAccountEmail.setEnabled(professionalEditable && user.getEmail() != null);
+        binding.copyAccountPhone.setEnabled(professionalEditable && user.getTelephone() != null);
+        binding.saveProfessionalContact.setEnabled(editable && isConcierge());
+        binding.saveProfessionalContact.setText(professionalContactLoaded ? R.string.pro_contact_save : R.string.pro_contact_load);
     }
 
     private void status(int message) {
