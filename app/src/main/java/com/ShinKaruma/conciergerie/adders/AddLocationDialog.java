@@ -2,6 +2,7 @@ package com.ShinKaruma.conciergerie.adders;
 
 import android.app.Dialog;
 import android.os.Bundle;
+import android.view.MenuItem;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -21,6 +22,7 @@ import com.ShinKaruma.conciergerie.database.AppartementEntity;
 import com.ShinKaruma.conciergerie.network.SessionManager;
 
 import com.ShinKaruma.conciergerie.sync.BusinessSync;
+import com.ShinKaruma.conciergerie.ui.FormToolbar;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.time.Instant;
@@ -48,6 +50,7 @@ public final class AddLocationDialog extends DialogFragment {
     private ZonedDateTime departure;
     private int chosenApartment;
     private boolean saving;
+    private MenuItem saveAction;
 
     public static void open(FragmentManager manager) {
         if (manager.findFragmentByTag(TAG) == null) new AddLocationDialog().show(manager, TAG);
@@ -84,15 +87,16 @@ public final class AddLocationDialog extends DialogFragment {
             renderDates();
         }));
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.add_location_title)
-                .setView(form)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.detail_save, null)
-                .create();
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext());
+        saveAction = FormToolbar.attach(builder, R.string.add_location_title);
+        saveAction.setEnabled(false);
+        AlertDialog dialog = FormToolbar.create(builder.setView(form)
+                .setNegativeButton(android.R.string.cancel, null));
+        saveAction.setOnMenuItemClickListener(item -> {
+            submit(dialog);
+            return true;
+        });
         dialog.setOnShowListener(ignored -> {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> submit(dialog));
             if (sessions.isSessionActive(generation)) {
                 sessions.getDatabase(generation).appartementDao()
                         .observeForUser(sessions.getCurrentUserId()).observe(this, this::showApartments);
@@ -120,8 +124,7 @@ public final class AddLocationDialog extends DialogFragment {
         }
         status.setVisibility(choices.isEmpty() ? View.VISIBLE : View.GONE);
         if (choices.isEmpty()) status.setText(R.string.add_location_no_apartment);
-        ((AlertDialog) getDialog()).getButton(AlertDialog.BUTTON_POSITIVE)
-                .setEnabled(!choices.isEmpty() && !saving);
+        saveAction.setEnabled(!choices.isEmpty() && !saving);
     }
 
     private void submit(AlertDialog dialog) {
@@ -136,7 +139,7 @@ public final class AddLocationDialog extends DialogFragment {
             return;
         }
         saving = true;
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        saveAction.setEnabled(false);
         status.setVisibility(View.GONE);
         LocationCreateRequest request = new LocationCreateRequest(
                 apartment.id(), arrival.toInstant(), departure.toInstant(),
@@ -149,7 +152,7 @@ public final class AddLocationDialog extends DialogFragment {
                 dismiss();
             } else {
                 showStatus(R.string.sync_could_not_save);
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(apartmentPicker.getCount() > 0);
+                saveAction.setEnabled(apartmentPicker.getCount() > 0);
             }
         });
     }

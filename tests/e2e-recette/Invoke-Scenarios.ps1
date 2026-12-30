@@ -43,7 +43,7 @@ function New-UiOwnerApartment([string]$First,[string]$Last,[string]$Email,[strin
     $selected=Expect-Node "$Last $First"
     Assert-E2e ($selected.text -eq "$Last $First") 'The newly drafted owner is not selected.'
     Fill-Apartment $Name '21'
-    Tap btnAppartmentAdd
+    Tap action_save_form
     $null=Expect-Node homeSyncStatus
 }
 function Count-Mail([string]$Email) {
@@ -92,7 +92,7 @@ switch($Phase) {
         Tap proprietaireSpinner
         Tap 'Activation Iris'
         Fill-Apartment 'AppartementActivation' '22'
-        Tap btnAppartmentAdd
+        Tap action_save_form
         $null=Expect-Node homeSyncStatus
         $apartment=Assert-ApartmentOwner 'AppartementActivation' $owner
         Tap homeActionsToggle; Tap homeActionAddRental
@@ -100,7 +100,7 @@ switch($Phase) {
         Tap-Prefix 'AppartementActivation'
         Set-Field addLocationTenantName 'LocataireTest'
         Set-Field addLocationTenantFirstName 'Fictif'
-        Back; Tap button1
+        Back; Tap action_save_form
         $null=Expect-Node homeSyncStatus
         $rental=Wait-Until {
             $p=(Api-Request GET "appartements/$($apartment.id)" $jwt).Data
@@ -138,7 +138,7 @@ switch($Phase) {
         $null=Wait-Until { Nodes | Where-Object text -Like '*already in use*' | Select-Object -First 1 } 'duplicate email visible in directory' 42
         Assert-E2e (-not (Find-Apartment 'AppartementConflit')) 'Dependent apartment was sent before conflict resolution.'
         Tap 'Dana Doublon'
-        Tap 'lea@e2e.example.test'; Clear-Input; Text 'resolved@e2e.example.test'; Back; Tap button1
+        Tap 'lea@e2e.example.test'; Clear-Input; Text 'resolved@e2e.example.test'; Back; Tap action_save_form
         $owner=Wait-Until { Published-Owner 'resolved@e2e.example.test' } 'corrected owner synced' 45
         $apartment=Assert-ApartmentOwner 'AppartementConflit' $owner
         Record-E2e P0-12 "En mode avion, création de Dana Doublon avec une adresse existante et d’un appartement dépendant. Reconnexion, constat du conflit dans l’annuaire, correction de l’adresse dans le formulaire Android." "L’appartement reste absent du serveur avant correction. Après correction, le propriétaire $($owner.id) et l’appartement $($apartment.id) sont confirmés ensemble." PASS "État de conflit dans UI Automator, POST propriétaire 409, puis détail Symfony de l’appartement."

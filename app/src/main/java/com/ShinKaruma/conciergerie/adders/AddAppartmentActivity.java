@@ -1,16 +1,15 @@
 package com.ShinKaruma.conciergerie.adders;
 
 import android.os.Bundle;
+import android.view.MenuItem;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.Spinner;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
-import androidx.appcompat.widget.Toolbar;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -23,6 +22,7 @@ import com.ShinKaruma.conciergerie.network.SessionManager;
 import com.ShinKaruma.conciergerie.pojo.Proprietaire;
 import com.ShinKaruma.conciergerie.pojo.User;
 import com.ShinKaruma.conciergerie.repository.BusinessSyncRepository;
+import com.google.android.material.appbar.MaterialToolbar;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -41,7 +41,8 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
     private int apartmentId;
     private int kits;
     private Spinner owners;
-    private Button submit;
+    private MenuItem saveAction;
+    private boolean saving;
     private Call<?> load;
     private boolean cachedDetails;
     private boolean cachedOwners;
@@ -54,34 +55,35 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_add_appartment);
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (view, insets) -> {
-            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return insets;
         });
-        Toolbar toolbar = findViewById(R.id.toolbar);
-        setSupportActionBar(toolbar);
-        if (getSupportActionBar() != null) {
-            getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-        }
+        MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        toolbar.setNavigationOnClickListener(v -> finish());
+        toolbar.inflateMenu(R.menu.form_actions);
+        saveAction = toolbar.getMenu().findItem(R.id.action_save_form);
+        saveAction.setEnabled(false);
+        saveAction.setOnMenuItemClickListener(item -> {
+            submit();
+            return true;
+        });
 
         session = SessionManager.getInstance(this);
         generation = session.getSessionGeneration();
         api = APIClient.createApi(this);
         owners = findViewById(R.id.proprietaireSpinner);
-        submit = findViewById(R.id.btnAppartmentAdd);
-        submit.setEnabled(false);
-        submit.setOnClickListener(view -> submit());
         owners.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 Proprietaire selected = (Proprietaire) parent.getItemAtPosition(position);
-                submit.setEnabled(selected != null && selected.getProprietaireId() != 0);
-                if (submit.isEnabled()) ownerAfterSync = 0;
+                saveAction.setEnabled(!saving && selected != null && selected.getProprietaireId() != 0);
+                if (selected != null && selected.getProprietaireId() != 0) ownerAfterSync = 0;
             }
 
             @Override
             public void onNothingSelected(AdapterView<?> parent) {
-                submit.setEnabled(false);
+                saveAction.setEnabled(false);
             }
         });
 
@@ -94,7 +96,6 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
         }
         setTitle(R.string.edit_apartment_title);
         toolbar.setTitle(R.string.edit_apartment_title);
-        submit.setText(R.string.detail_save);
         if (!session.isSessionActive(generation)) return;
         new BusinessSyncRepository(session, generation, api).observeApartment(apartmentId).observe(this, apartment -> {
             if (apartment == null || cachedDetails || !session.isSessionActive(generation)) return;
@@ -213,7 +214,7 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
         }
         User current = session.getCurrentUser();
         if (current != null) owners.setEnabled("CONCIERGE".equals(current.getType()));
-        submit.setEnabled(!choices.isEmpty() && (preferred == 0 || position >= 0));
+        saveAction.setEnabled(!saving && !choices.isEmpty() && (preferred == 0 || position >= 0));
     }
 
     private static int findOwner(List<Proprietaire> choices, int id) {
@@ -226,19 +227,26 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
     }
 
     private void submit() {
+        if (saving || !session.isSessionActive(generation)) return;
         EditText name = field(R.id.txtAppartmentName);
         EditText address = field(R.id.txtAddress);
         EditText number = field(R.id.txtAppartmentNumber);
-        boolean valid = required(name) & required(address) & required(number);
+        boolean validName = required(name);
+        boolean validAddress = required(address);
+        boolean validNumber = required(number);
+        if (!validName || !validAddress || !validNumber) {
+            (!validName ? name : !validAddress ? address : number).requestFocus();
+            return;
+        }
         Proprietaire owner = (Proprietaire) owners.getSelectedItem();
-        if (!valid || owner == null || owner.getProprietaireId() == 0) {
+        if (owner == null || owner.getProprietaireId() == 0) {
             return;
         }
 
         AppartementCreateDTO dto = new AppartementCreateDTO(owner, value(name), value(address),
                 value(number), value(field(R.id.txtKeyCode)), value(field(R.id.txtDoorCode)), kits);
-        submit.setEnabled(false);
-        if (!session.isSessionActive(generation)) return;
+        saving = true;
+        saveAction.setEnabled(false);
         new com.ShinKaruma.conciergerie.repository.OfflineWrites(this, session, generation)
                 .saveApartment(apartmentId, dto, owner, saved -> {
                     if (isFinishing() || isDestroyed() || !session.isSessionActive(generation)) return;
@@ -247,7 +255,9 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
                         setResult(RESULT_OK);
                         finish();
                     } else {
-                        submit.setEnabled(true);
+                        saving = false;
+                        Proprietaire selected = (Proprietaire) owners.getSelectedItem();
+                        saveAction.setEnabled(selected != null && selected.getProprietaireId() != 0);
                         Toast.makeText(this, R.string.sync_could_not_save, Toast.LENGTH_LONG).show();
                     }
                 });
@@ -304,12 +314,6 @@ public class AddAppartmentActivity extends AccountProtectedActivity {
             state.putInt(STATE_OWNER, ownerAfterSync);
         }
         super.onSaveInstanceState(state);
-    }
-
-    @Override
-    public boolean onSupportNavigateUp() {
-        finish();
-        return true;
     }
 
     @Override

@@ -2,6 +2,7 @@ package com.ShinKaruma.conciergerie.details;
 
 import android.os.Bundle;
 import android.view.LayoutInflater;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -30,6 +31,7 @@ import com.ShinKaruma.conciergerie.repository.OfflineWrites;
 import com.ShinKaruma.conciergerie.repository.BusinessSyncRepository;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.ShinKaruma.conciergerie.ui.FormToolbar;
 
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -273,21 +275,20 @@ public class LocationDetailFragment extends Fragment {
             updateDateButton(departure, R.string.location_departure_date, date);
         }));
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.edit_location_title)
-                .setView(form)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.detail_save, null)
-                .create();
-        dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext());
+        MenuItem saveAction = FormToolbar.attach(builder, R.string.edit_location_title);
+        AlertDialog dialog = FormToolbar.create(builder.setView(form)
+                .setNegativeButton(android.R.string.cancel, null));
+        saveAction.setOnMenuItemClickListener(item -> {
             if (!dates[1].isAfter(dates[0])) {
                 form.findViewById(R.id.locationDateError).setVisibility(View.VISIBLE);
-                return;
+                return true;
             }
             dialog.dismiss();
             saveDates(new LocationDates(dates[0].toInstant(), dates[1].toInstant()));
+            return true;
         });
+        dialog.show();
     }
 
     private void updateDateButton(Button button, int label, ZonedDateTime value) {

@@ -3,6 +3,7 @@ package com.ShinKaruma.conciergerie.details;
 import android.app.Dialog;
 import android.content.DialogInterface;
 import android.os.Bundle;
+import android.view.MenuItem;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
@@ -21,6 +22,7 @@ import com.ShinKaruma.conciergerie.network.APIClient;
 import com.ShinKaruma.conciergerie.network.APIInterface;
 import com.ShinKaruma.conciergerie.network.SessionManager;
 import com.ShinKaruma.conciergerie.pojo.CatalogService;
+import com.ShinKaruma.conciergerie.ui.FormToolbar;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.List;
@@ -34,6 +36,7 @@ public final class AddLocationServiceDialog extends DialogFragment {
     private EditText quantity;
     private TextView status;
     private boolean saving;
+    private MenuItem saveAction;
     private APIInterface api;
     private SessionManager session;
     private long generation;
@@ -56,20 +59,21 @@ public final class AddLocationServiceDialog extends DialogFragment {
         selector = form.findViewById(R.id.locationServiceSelector);
         quantity = form.findViewById(R.id.locationServiceQuantity);
         status = form.findViewById(R.id.locationServiceStatus);
-        return new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.location_add_service)
-                .setView(form)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.add, null)
-                .create();
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext());
+        saveAction = FormToolbar.attach(builder, R.string.location_add_service);
+        saveAction.setEnabled(false);
+        saveAction.setOnMenuItemClickListener(item -> {
+            submit();
+            return true;
+        });
+        return FormToolbar.create(builder.setView(form)
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     @Override
     public void onStart() {
         super.onStart();
-        AlertDialog dialog = (AlertDialog) requireDialog();
-        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> submit());
-        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setEnabled(false);
+        saveAction.setEnabled(false);
         if (!session.isSessionActive(generation)) return;
         new BusinessSyncRepository(session, generation, api).observeCatalog().observe(this, services -> {
             if (isAdded() && getDialog() != null && !saving) {
@@ -80,12 +84,12 @@ public final class AddLocationServiceDialog extends DialogFragment {
     }
 
     private void showServices(List<CatalogService> activeServices) {
-        if (activeServices == null) {
-            status.setText(R.string.location_catalog_error);
-            return;
-        }
-        if (activeServices.isEmpty()) {
-            status.setText(R.string.location_catalog_empty);
+        if (activeServices == null || activeServices.isEmpty()) {
+            selector.setAdapter(null);
+            selector.setEnabled(false);
+            saveAction.setEnabled(false);
+            status.setText(activeServices == null ? R.string.location_catalog_error : R.string.location_catalog_empty);
+            status.setVisibility(View.VISIBLE);
             return;
         }
         ArrayAdapter<CatalogService> adapter = new ArrayAdapter<>(
@@ -94,12 +98,12 @@ public final class AddLocationServiceDialog extends DialogFragment {
         selector.setAdapter(adapter);
         selector.setEnabled(true);
         status.setVisibility(View.GONE);
-        ((AlertDialog) requireDialog()).getButton(DialogInterface.BUTTON_POSITIVE).setEnabled(true);
+        saveAction.setEnabled(true);
     }
 
     private void submit() {
         CatalogService service = (CatalogService) selector.getSelectedItem();
-        if (service == null || saving || !session.isGenerationCurrent(generation)) {
+        if (service == null || saving || !session.isSessionActive(generation)) {
             return;
         }
         int count;
@@ -114,7 +118,7 @@ public final class AddLocationServiceDialog extends DialogFragment {
         }
 
         AlertDialog dialog = (AlertDialog) requireDialog();
-        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setEnabled(false);
+        saveAction.setEnabled(false);
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setEnabled(false);
         setCancelable(false);
         status.setText(R.string.location_service_adding);
@@ -135,7 +139,7 @@ public final class AddLocationServiceDialog extends DialogFragment {
     private void showAddError() {
         saving = false;
         AlertDialog dialog = (AlertDialog) requireDialog();
-        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setEnabled(true);
+        saveAction.setEnabled(true);
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setEnabled(true);
         setCancelable(true);
         status.setText(R.string.sync_could_not_save);
