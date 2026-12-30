@@ -11,6 +11,7 @@ import com.ShinKaruma.conciergerie.database.OfflineOperation;
 import com.ShinKaruma.conciergerie.database.OfflineOperationDao;
 import com.ShinKaruma.conciergerie.database.ScheduleSnapshot;
 import com.ShinKaruma.conciergerie.network.SessionManager;
+import com.ShinKaruma.conciergerie.notifications.RentalReminders;
 import com.ShinKaruma.conciergerie.sync.BusinessSync;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
@@ -18,6 +19,7 @@ import com.google.gson.JsonObject;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 public final class OfflineWrites {
     static final String CATALOG = "services";
@@ -29,7 +31,6 @@ public final class OfflineWrites {
     static final String EDIT = "PATCH";
     static final String DELETE = "DELETE";
 
-    private final Context context;
     private final SessionManager session;
     private final long generation;
     private final int user;
@@ -38,14 +39,18 @@ public final class OfflineWrites {
     private final RentalProjection rentals;
     private final Gson gson = new Gson();
     private final Runnable requestSync;
+    private final IntConsumer rentalChanged;
 
     public OfflineWrites(Context context, SessionManager session, long generation) {
-        this(context, session, generation, () -> BusinessSync.requestAfterWrite(context.getApplicationContext()));
+        this(session, generation,
+                () -> BusinessSync.requestAfterWrite(context.getApplicationContext()),
+                id -> RentalReminders.onRentalChanged(context.getApplicationContext(), id));
     }
 
-    OfflineWrites(Context context, SessionManager session, long generation, Runnable requestSync) {
+    // Inject both post-commit effects so repository tests never start real network jobs.
+    OfflineWrites(SessionManager session, long generation, Runnable requestSync, IntConsumer rentalChanged) {
         this.requestSync = requestSync;
-        this.context = context.getApplicationContext();
+        this.rentalChanged = rentalChanged;
         this.session = session;
         this.generation = generation;
         synchronized (session) {
@@ -570,7 +575,7 @@ public final class OfflineWrites {
     private Consumer<Boolean> rentalSaved(int id, Consumer<Boolean> callback) {
         return saved -> {
             if (saved && session.isSessionActive(generation)) {
-                com.ShinKaruma.conciergerie.notifications.RentalReminders.onRentalChanged(context, id);
+                rentalChanged.accept(id);
             }
             callback.accept(saved);
         };

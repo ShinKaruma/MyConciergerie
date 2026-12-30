@@ -30,6 +30,7 @@
 
         <activity
             android:name=".adders.AddAppartmentActivity"
+            android:windowSoftInputMode="adjustResize"
             android:exported="false" />
         <activity
             android:name=".MainActivity"

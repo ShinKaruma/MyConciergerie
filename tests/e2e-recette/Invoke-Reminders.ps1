@@ -67,7 +67,7 @@ if ($Phase -eq 'EditDelete') {
     $newDate=$seed.AddDays(2)
     $datePattern='^' + [regex]::Escape($newDate.ToString('dd MMMM yyyy',[Globalization.CultureInfo]::GetCultureInfo('en-US')))
     $day=Wait-Until { Nodes | Where-Object { $_.'content-desc' -match $datePattern -or ($_.class -eq 'android.view.View' -and $_.text -eq $newDate.Day) } | Select-Object -First 1 } 'date-picker cell'
-    Tap-Node $day; Tap button1; Tap button1; Tap button1
+    Tap-Node $day; Tap button1; Tap button1; Tap action_save_form
     $null=Wait-Until {
         $record=(Api-Request GET "locations/$rental" $token).Data
         $record.dateDebut -and ([TimeZoneInfo]::ConvertTime([DateTimeOffset]$record.dateDebut,$paris)).Date -eq $newDate

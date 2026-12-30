@@ -7,7 +7,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -46,9 +45,8 @@ public final class ServiceEditorFragment extends Fragment {
     private MaterialToolbar toolbar;
     private EditText name, description, price, duration;
     private Spinner rate;
-    private Button primary, delete;
     private TextView status;
-    private MenuItem saveAction;
+    private MenuItem saveAction, editAction, deleteAction;
 
     public static ServiceEditorFragment newInstance(int id) {
         ServiceEditorFragment fragment = new ServiceEditorFragment();
@@ -81,8 +79,18 @@ public final class ServiceEditorFragment extends Fragment {
         toolbar.setNavigationOnClickListener(v -> getParentFragmentManager().popBackStack());
         toolbar.inflateMenu(R.menu.service_editor_actions);
         saveAction = toolbar.getMenu().findItem(R.id.catalogServiceSave);
+        editAction = toolbar.getMenu().findItem(R.id.action_edit_detail);
+        deleteAction = toolbar.getMenu().findItem(R.id.action_delete_detail);
         saveAction.setOnMenuItemClickListener(item -> {
             save();
+            return true;
+        });
+        editAction.setOnMenuItemClickListener(item -> {
+            setEditing(true);
+            return true;
+        });
+        deleteAction.setOnMenuItemClickListener(item -> {
+            confirmDelete();
             return true;
         });
         name = view.findViewById(R.id.catalogServiceName);
@@ -90,8 +98,6 @@ public final class ServiceEditorFragment extends Fragment {
         price = view.findViewById(R.id.catalogServicePrice);
         duration = view.findViewById(R.id.catalogServiceDuration);
         rate = view.findViewById(R.id.catalogServiceRate);
-        primary = view.findViewById(R.id.catalogServicePrimary);
-        delete = view.findViewById(R.id.catalogServiceDelete);
         status = view.findViewById(R.id.catalogServiceStatus);
 
         ArrayAdapter<CharSequence> rates = ArrayAdapter.createFromResource(
@@ -109,9 +115,6 @@ public final class ServiceEditorFragment extends Fragment {
                 updatePriceVisibility();
             }
         });
-        primary.setOnClickListener(v -> setEditing(true));
-        delete.setOnClickListener(v -> confirmDelete());
-
         canManage = CatalogLoader.canManage(session);
         if (session.isSessionActive(generation)) {
             new BusinessSyncRepository(session, generation, api).observeConcierge().observe(getViewLifecycleOwner(), role -> {
@@ -169,12 +172,12 @@ public final class ServiceEditorFragment extends Fragment {
         duration.setEnabled(this.editing);
         rate.setEnabled(this.editing);
         updatePriceVisibility();
-        primary.setVisibility(allowed && !this.editing ? View.VISIBLE : View.GONE);
-        primary.setEnabled(ready && allowed);
+        editAction.setVisible(allowed && serviceId != 0 && !this.editing);
+        editAction.setEnabled(ready && allowed && !saving);
         saveAction.setVisible(this.editing);
-        saveAction.setEnabled(ready && allowed);
-        delete.setVisibility(allowed && serviceId != 0 && !this.editing ? View.VISIBLE : View.GONE);
-        delete.setEnabled(ready && allowed);
+        saveAction.setEnabled(ready && allowed && !saving);
+        deleteAction.setVisible(allowed && serviceId != 0 && !this.editing);
+        deleteAction.setEnabled(ready && allowed && !saving);
     }
 
     private void updatePriceVisibility() {
@@ -243,9 +246,9 @@ public final class ServiceEditorFragment extends Fragment {
     private void send(JsonObject data) {
         if (saving || !session.isGenerationCurrent(generation) || !canManage) return;
         View view = requireView();
-        primary.setEnabled(false);
+        editAction.setEnabled(false);
         saveAction.setEnabled(false);
-        delete.setEnabled(false);
+        deleteAction.setEnabled(false);
         status.setVisibility(View.GONE);
         saving = true;
         new com.ShinKaruma.conciergerie.repository.OfflineWrites(requireContext(), session, generation)

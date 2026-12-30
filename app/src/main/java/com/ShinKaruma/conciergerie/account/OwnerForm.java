@@ -4,13 +4,16 @@ import android.content.Context;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.util.Patterns;
+import android.view.MenuItem;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 
 import androidx.appcompat.app.AlertDialog;
 
 import com.ShinKaruma.conciergerie.R;
 import com.ShinKaruma.conciergerie.pojo.OwnerDraft;
+import com.ShinKaruma.conciergerie.ui.FormToolbar;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.function.Consumer;
@@ -34,23 +37,31 @@ public final class OwnerForm {
             email.setText(existing.email());
             phone.setText(existing.telephone());
         }
-        AlertDialog dialog = new MaterialAlertDialogBuilder(context)
-                .setTitle(existing == null ? R.string.owner_add : R.string.sync_edit_proposal)
-                .setView(form).setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.detail_save, null).create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        ScrollView scroll = new ScrollView(context);
+        scroll.addView(form);
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context);
+        MenuItem saveAction = FormToolbar.attach(builder,
+                existing == null ? R.string.owner_add : R.string.sync_edit_proposal);
+        AlertDialog dialog = FormToolbar.create(builder.setView(scroll)
+                .setNegativeButton(android.R.string.cancel, null));
+        saveAction.setOnMenuItemClickListener(item -> {
             OwnerDraft draft = new OwnerDraft(value(last), value(first), value(email), value(phone));
             if (draft.prenom().isEmpty()) {
                 first.setError(context.getString(R.string.error_empty_fields));
+                first.requestFocus();
             } else if (draft.nom().isEmpty()) {
                 last.setError(context.getString(R.string.error_empty_fields));
+                last.requestFocus();
             } else if (!Patterns.EMAIL_ADDRESS.matcher(draft.email()).matches()) {
                 email.setError(context.getString(R.string.account_invalid_email));
+                email.requestFocus();
             } else {
+                saveAction.setEnabled(false);
                 onSubmit.accept(draft);
                 dialog.dismiss();
             }
-        }));
+            return true;
+        });
         dialog.show();
     }
 

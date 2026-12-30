@@ -142,7 +142,7 @@ public class BusinessSyncRepositoryTest {
     @Test
     public void persistsRentalAndCausalEditsAcrossLogoutAndLostResponse() throws Exception {
         refresh(this::fixture);
-        OfflineWrites writes = new OfflineWrites(context, sessions, generation, () -> {});
+        OfflineWrites writes = new OfflineWrites(sessions, generation, () -> {}, id -> {});
         java.time.Instant date = java.time.Instant.parse("2026-12-17T10:00:00Z");
         assertTrue(queue(done -> writes.createRental(11,
                 new com.ShinKaruma.conciergerie.adders.LocationCreateRequest(
@@ -203,16 +203,22 @@ public class BusinessSyncRepositoryTest {
     @Test
     public void aRateLimitedBatchKeepsItsKeysAndResumesWithoutLosingPendingRentals() throws Exception {
         refresh(this::fixture);
-        OfflineWrites writes = new OfflineWrites(context, sessions, generation, () -> {});
+        List<Integer> reminderUpdates = new ArrayList<>();
+        OfflineWrites writes = new OfflineWrites(sessions, generation, () -> {}, reminderUpdates::add);
         var start = java.time.Instant.parse("2026-12-17T10:00:00Z");
         for (int i = 0; i < 12; ++i) {
             var date = start.plusSeconds(i * 86_400L);
-            assertTrue(queue(done -> writes.createRental(11,
+            boolean saved = queue(done -> writes.createRental(11,
                     new com.ShinKaruma.conciergerie.adders.LocationCreateRequest(
-                            11, date, date.plusSeconds(3600), "", "", ""), done)));
+                            11, date, date.plusSeconds(3600), "", "", ""), done));
+            assertTrue("Fixture rental " + (i + 1) + " failed to queue; active="
+                    + sessions.isSessionActive(generation) + ", verificationRequired="
+                    + sessions.requiresOnlineVerification(), saved);
         }
+        assertEquals(java.util.Collections.nCopies(12, 0), reminderUpdates);
         var dao = database.offlineOperationDao();
         var original = dao.projections(8512);
+        assertEquals("All fixture rentals must be queued before the simulated 429", 12, original.size());
         var keys = original.stream().map(op -> op.operationId).collect(java.util.stream.Collectors.toList());
         APIInterface api = new Retrofit.Builder().baseUrl("https://sync.test/api/")
                 .addConverterFactory(GsonConverterFactory.create()).build().create(APIInterface.class);
@@ -258,7 +264,7 @@ public class BusinessSyncRepositoryTest {
     @Test
     public void aFailedProjectionRollsBackItsQueueEntryAndAnExpiredSessionCannotWrite() throws Exception {
         refresh(this::fixture);
-        OfflineWrites writes = new OfflineWrites(context, sessions, generation, () -> {});
+        OfflineWrites writes = new OfflineWrites(sessions, generation, () -> {}, id -> {});
         var date = java.time.Instant.parse("2026-12-17T10:00:00Z");
         var request = new com.ShinKaruma.conciergerie.adders.LocationCreateRequest(
                 11, date, date.plusSeconds(3600), "", "", "");
@@ -280,7 +286,7 @@ public class BusinessSyncRepositoryTest {
     @Test
     public void deletingAnUnsentRentalCancelsItsCreationAndEdits() throws Exception {
         refresh(this::fixture);
-        OfflineWrites writes = new OfflineWrites(context, sessions, generation, () -> {});
+        OfflineWrites writes = new OfflineWrites(sessions, generation, () -> {}, id -> {});
         var date = java.time.Instant.parse("2026-12-17T10:00:00Z");
         assertTrue(queue(done -> writes.createRental(11, new com.ShinKaruma.conciergerie.adders.LocationCreateRequest(
                 11, date, date.plusSeconds(3600), "", "", ""), done)));
@@ -297,7 +303,7 @@ public class BusinessSyncRepositoryTest {
     @Test
     public void correctsAnOverlappingCreationWithoutLosingItsTenantOrDependentService() throws Exception {
         refresh(this::fixture);
-        OfflineWrites writes = new OfflineWrites(context, sessions, generation, () -> {});
+        OfflineWrites writes = new OfflineWrites(sessions, generation, () -> {}, id -> {});
         var original = java.time.Instant.parse("2026-12-17T10:00:00Z");
         assertTrue(queue(done -> writes.createRental(11, new com.ShinKaruma.conciergerie.adders.LocationCreateRequest(
                 11, original, original.plusSeconds(3600), "Fictif", "Camille", ""), done)));
@@ -330,7 +336,7 @@ public class BusinessSyncRepositoryTest {
     @Test
     public void queuedRemovalSurvivesFreshServerSnapshot() throws Exception {
         refresh(this::fixture);
-        OfflineWrites writes = new OfflineWrites(context, sessions, generation, () -> {});
+        OfflineWrites writes = new OfflineWrites(sessions, generation, () -> {}, id -> {});
         assertTrue(queue(done -> writes.deleteRental(101, done)));
         assertNull(database.scheduleSnapshotDao().find("location/101"));
         refresh(this::fixture);
@@ -344,7 +350,7 @@ public class BusinessSyncRepositoryTest {
 
     @Test
     public void correctsAnOfflineOwnerConflictAndSendsItsApartmentWithTheRemoteOwner() throws Exception {
-        var writes = new OfflineWrites(context, sessions, generation, () -> {});
+        var writes = new OfflineWrites(sessions, generation, () -> {}, id -> {});
         var draft = new com.ShinKaruma.conciergerie.pojo.OwnerDraft("Exemple", "Camille", "draft@example.test", "");
         var local = new java.util.concurrent.atomic.AtomicInteger();
         assertTrue(queue(done -> writes.saveOwner(draft, id -> {

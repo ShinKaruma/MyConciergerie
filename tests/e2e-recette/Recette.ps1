@@ -161,7 +161,7 @@ function Fill-Apartment([string]$Name,[string]$Number) {
     Set-Field txtAppartmentName $Name; Set-Field txtAddress 'Rue Test'; Set-Field txtAppartmentNumber $Number; Back
 }
 function Precreate-Ui([string]$First,[string]$Last,[string]$Email) {
-    Tap 'First name'; Text $First; Tap 'Last name'; Text $Last; Tap 'Email address'; Text $Email; Back; Tap button1
+    Tap 'First name'; Text $First; Tap 'Last name'; Text $Last; Tap 'Email address'; Text $Email; Back; Tap action_save_form
 }
 function Api-Request([string]$Method,[string]$Route,[string]$Token='', [object]$Body=$null) {
     $request = @{Uri=($HostApi+$Route); Method=$Method; Headers=@{Accept='application/json'}; SkipHttpErrorCheck=$true; TimeoutSec=7}

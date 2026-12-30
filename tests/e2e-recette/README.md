@@ -1,4 +1,8 @@
-# Recette E2E Concierway 1.1.0
+# Recette E2E Concierway 1.1
+
+Les sélecteurs des actions de formulaire sont adaptés à la candidate 1.1.1.
+Pour reproduire la recette historique 1.1.0, utiliser les scripts du commit
+`91271899`.
 
 - Lancer `Start-Fixture.ps1` avec PowerShell 7 sur un poste équipé de PHP et
   PostgreSQL. Il ouvre les ports 8090 et 55431 sur la boucle locale et crée un
